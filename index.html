@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Emberwatch</title>
+  </head>
+  <body>
+    <div class="app">
+      <header>
+        <h1>EMBERWATCH</h1>
+        <span>Wildfire operator picture, built only from drone reports</span>
+      </header>
+      <div class="map-wrap">
+        <canvas id="map"></canvas>
+        <div id="mode-banner" hidden>GROUND TRUTH (developer view). Operators never see this. Press T to return.</div>
+      </div>
+      <aside>
+        <h2>Clock</h2>
+        <div class="row"><span>Time</span><b id="hud-time">T+00:00</b></div>
+        <div class="row"><span>Speed</span><b id="hud-speed"></b></div>
+        <div class="row"><span>Wind</span><b id="hud-wind"></b></div>
+
+        <h2>Picture coverage</h2>
+        <div class="row"><span><i class="swatch" style="background: var(--known)"></i>Known (seen &lt; 2 min)</span><b id="hud-known"></b></div>
+        <div class="row"><span><i class="swatch" style="background: var(--estimated)"></i>Estimated (stale)</span><b id="hud-estimated"></b></div>
+        <div class="row"><span><i class="swatch" style="background: var(--unknown); border: 1px solid #444"></i>Unknown</span><b id="hud-unknown"></b></div>
+
+        <h2>Fire</h2>
+        <div class="row"><span><i class="swatch" style="background: var(--fire)"></i><span id="hud-fire"></span></span></div>
+
+        <h2>Keys</h2>
+        <div class="keys">
+          <div class="row"><span><kbd>Space</kbd></span><span>Pause</span></div>
+          <div class="row"><span><kbd>+</kbd> <kbd>-</kbd></span><span>Sim speed</span></div>
+          <div class="row"><span><kbd>T</kbd></span><span>Truth view (debug)</span></div>
+        </div>
+      </aside>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
