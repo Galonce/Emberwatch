@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 
-// GitHub Pages serves the site at /<repo-name>/.
+// Relative base so the build works at any GitHub Pages path, whatever the repo's capitalization.
 export default defineConfig({
-  base: '/emberwatch/',
+  base: './',
   worker: { format: 'es' },
 });
