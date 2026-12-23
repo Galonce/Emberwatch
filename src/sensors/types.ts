@@ -12,20 +12,6 @@ export const enum Knowledge {
   Known = 2,
 }
 
-export interface Drone {
-  id: string;
-  /** Position in cell coordinates (fractional). */
-  x: number;
-  y: number;
-  /** Cells per simulated second. */
-  speed: number;
-  /** Observation footprint radius, in cells. */
-  sensorRadius: number;
-  /** Patrol route in cell coordinates; the drone loops through it. */
-  route: Array<{ x: number; y: number }>;
-  routeIndex: number;
-}
-
 /** What one drone reported for one cell at one time. */
 export interface Observation {
   index: number;
@@ -33,3 +19,21 @@ export interface Observation {
   time: number;
   droneId: string;
 }
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * What a drone crew has been asked to do. The crew flies it by hand, imperfectly.
+ *  - orbit: circle an area with the camera turned inward and tilted down (the usual way to watch a fire).
+ *  - survey: fly parallel lines over an area with the camera near straight down (for mapping).
+ *  - scout: fly between waypoints with the camera forward and oblique, panning side to side.
+ */
+export type Task =
+  | { kind: 'orbit'; center: Point; radius: number; clockwise: boolean; followFire: boolean }
+  | { kind: 'survey'; from: Point; to: Point; spacing: number }
+  | { kind: 'scout'; waypoints: Point[] };
+
+export type DronePhase = 'onTask' | 'returning' | 'swapping' | 'launching';
