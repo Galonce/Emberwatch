@@ -2,7 +2,9 @@ import './style.css';
 import { Knowledge } from './sensors/types';
 import { CellState, type Wind } from './sim/types';
 import { LAND_COVER } from './sim/fuel';
-import { MapRenderer, type ViewMode } from './render/mapRenderer';
+import { MapRenderer, type LayerToggles, type ViewMode } from './render/mapRenderer';
+import type { PerimeterProduct } from './sensors/perimeter';
+import { createRng } from './util/rng';
 import { LOCATIONS } from './locations/catalog';
 import { loadLocation, type LoadedLocation } from './locations/load';
 import { bearingOf, windAt, windFromBearing } from './locations/wind';
@@ -28,6 +30,8 @@ let session: Session | null = null;
 /** Counts location changes, so a slow download can't replace a newer choice. */
 let loadId = 0;
 let mode: ViewMode = 'operator';
+const layers: LayerToggles = { live: true, perimeter: true };
+const deskRng = createRng(7);
 let paused = false;
 let placingFire = false;
 let speedIndex = 2;
@@ -80,13 +84,13 @@ function tick(now: number): void {
   last = now;
   if (session) {
     if (!paused) advance(session, realDt * SPEEDS[speedIndex]!);
-    session.renderer.draw(mode, session.sim.snapshot(), session.picture, session.fleet.drones);
+    session.renderer.draw(mode, session.sim.snapshot(), session.picture, session.fleet.drones, layers, session.desk.latest, (p, now) => perimeterLabel(session!, p, now));
     updateHud(session);
   }
   requestAnimationFrame(tick);
 }
 
-function advance({ sim, fleet, picture, location }: Session, simDt: number): void {
+function advance({ sim, fleet, picture, location, desk }: Session, simDt: number): void {
   pending += simDt;
   // Drones fly continuously; the fire advances in fixed steps.
   const wind = currentWind(location, sim.snapshot().time);
@@ -96,6 +100,22 @@ function advance({ sim, fleet, picture, location }: Session, simDt: number): voi
     sim.step();
     pending -= sim.config.stepSeconds;
   }
+  desk.update(sim.snapshot().time, picture, deskRng);
+}
+
+function perimeterLabel({ location }: Session, p: PerimeterProduct, now: number): string {
+  return `Approved perimeter · data ${formatClock(location.info.startLocal, p.dataAsOf)} · ${minutesAgo(now - p.dataAsOf)}`;
+}
+
+function minutesAgo(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  return m < 1 ? 'just now' : `${m} min old`;
+}
+
+/** Site wall-clock time, hours and minutes only. */
+function formatClock(startLocal: string, seconds: number): string {
+  const date = new Date(Date.parse(`${startLocal}:00Z`) + seconds * 1000);
+  return date.toLocaleString('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' });
 }
 
 function updateHud({ sim, picture, location }: Session): void {
@@ -132,10 +152,31 @@ function updateHud({ sim, picture, location }: Session): void {
     ? `${hectares} ha burning (truth)`
     : `${hectares} ha reported burning`;
   el('mode-banner').hidden = mode !== 'truth';
+  updateReports(session!, truth.time);
 
   el('probe').textContent = hovered === null
     ? 'Point at the map to read the ground.'
     : describeCell(hovered, session!);
+}
+
+function updateReports({ fleet, desk, location, sim }: Session, now: number): void {
+  const heat = fleet.lastHeat;
+  el('hud-live').textContent = !layers.live ? 'Hidden' : heat
+    ? `Last hot spot ${secondsAgo(now - heat.time)}, ${heat.droneId}`
+    : 'No heat reported yet';
+  const p = desk.latest;
+  const expected = desk.expectedAt;
+  el('hud-perimeter').textContent = !layers.perimeter ? 'Hidden' : p
+    ? `Data from ${formatClock(location.info.startLocal, p.dataAsOf)} (${minutesAgo(now - p.dataAsOf)}), ${Math.round((p.cells * sim.config.cellSize ** 2) / 10_000)} ha`
+    : 'None yet';
+  el('hud-perimeter-next').textContent = expected === null
+    ? ''
+    : `Next one in processing, due around ${formatClock(location.info.startLocal, expected)}`;
+  el('hud-perimeter-by').textContent = p ? `Approved by ${p.approvedBy}, published ${minutesAgo(now - p.publishedAt).replace(' old', ' ago')}` : '';
+}
+
+function secondsAgo(s: number): string {
+  return s < 60 ? 'under a minute ago' : `${Math.floor(s / 60)} min ago`;
 }
 
 /** Terrain comes from the base map, which any operator would have. Fire status comes only from drone reports. */
@@ -229,6 +270,10 @@ window.addEventListener('keydown', (e) => {
   if (e.key === ' ') {
     paused = !paused;
     e.preventDefault();
+  } else if (e.key === 'l' || e.key === 'L') {
+    layers.live = !layers.live;
+  } else if (e.key === 'p' || e.key === 'P') {
+    layers.perimeter = !layers.perimeter;
   } else if (e.key === 't' || e.key === 'T') {
     mode = mode === 'operator' ? 'truth' : 'operator';
   } else if (e.key === '+' || e.key === '=') {
