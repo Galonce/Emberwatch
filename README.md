@@ -1,5 +1,7 @@
 # Emberwatch
 
+**[Try it live →](https://galonce.github.io/Emberwatch/)** (desktop browser)
+
 A browser-based wildfire operator interface about one problem: **making decisions from incomplete drone data.**
 
 A fire simulation runs underneath as ground truth, but the operator never sees it. The map shows only what drones have reported, and every area is marked as **known** (seen recently), **estimated** (seen, but stale) or **unknown** (never seen).
