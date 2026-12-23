@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0e1116" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Emberwatch</title>
   </head>
@@ -13,9 +14,27 @@
         <span>Wildfire operator picture, built only from drone reports</span>
       </header>
       <div class="map-wrap">
-        <canvas id="map" width="960" height="600"></canvas>
+        <canvas id="map" width="960" height="600" aria-label="Fire map. Drag to pan, pinch or scroll to zoom, tap to read the ground."></canvas>
         <div id="status">Loading…</div>
-        <div id="mode-banner" hidden>GROUND TRUTH (developer view). Operators never see this. Press T to return.</div>
+        <div id="mode-banner" hidden>GROUND TRUTH (developer view). Operators never see this.</div>
+        <div class="controls" role="toolbar" aria-label="Map controls">
+          <div class="group">
+            <button type="button" data-action="pause" aria-pressed="false"><span id="ctl-pause-label">Pause</span></button>
+            <button type="button" data-action="slower" aria-label="Slower">−</button>
+            <b id="ctl-speed" aria-live="polite">60×</b>
+            <button type="button" data-action="faster" aria-label="Faster">+</button>
+          </div>
+          <div class="group">
+            <button type="button" data-action="live" aria-pressed="true">Live</button>
+            <button type="button" data-action="perimeter" aria-pressed="true">Perimeter</button>
+            <button type="button" data-action="truth" aria-pressed="false" class="debug">Truth</button>
+          </div>
+          <div class="group zoom-group">
+            <button type="button" data-action="zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" data-action="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" data-action="reset-view" id="reset-view-btn" hidden>Fit</button>
+          </div>
+        </div>
         <p class="credits">
           Contains modified Copernicus Sentinel data (2018, 2021). Land cover © ESA WorldCover 2021. Elevation: Copernicus DEM, © DLR and Airbus, provided by ESA.
           Roads and names © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps Foundation</a>. Wind: NOAA, NIST.
@@ -73,12 +92,14 @@
         <h2>Ground</h2>
         <p id="probe"></p>
 
-        <h2>Keys</h2>
+        <h2 class="keys">Keys</h2>
         <div class="keys">
           <div class="row"><span><kbd>Space</kbd></span><span>Pause</span></div>
           <div class="row"><span><kbd>+</kbd> <kbd>-</kbd></span><span>Sim speed</span></div>
           <div class="row"><span><kbd>L</kbd> <kbd>P</kbd></span><span>Live / perimeter layers</span></div>
           <div class="row"><span><kbd>T</kbd></span><span>Truth view (debug)</span></div>
+          <div class="row"><span>Scroll, drag</span><span>Zoom, pan</span></div>
+          <div class="row"><span><kbd>0</kbd></span><span>Fit the map</span></div>
         </div>
 
         <h2>About this place</h2>

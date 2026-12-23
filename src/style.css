@@ -16,12 +16,13 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
-.app { display: grid; grid-template-columns: max-content 260px; justify-content: start; gap: 16px; padding: 16px; min-width: 1240px; }
+.app { display: grid; grid-template-columns: minmax(0, 960px) 260px; justify-content: start; gap: 16px; padding: 16px; }
 header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; }
 header h1 { margin: 0; font-size: 18px; letter-spacing: 0.04em; }
 header span { color: var(--muted); font-size: 13px; }
-.map-wrap { position: relative; justify-self: start; align-self: start; border: 1px solid var(--border); line-height: 0; }
-#map { display: block; }
+.map-wrap { position: relative; width: 100%; max-width: 960px; align-self: start; border: 1px solid var(--border); line-height: 0; }
+#map { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+#map:active { cursor: grabbing; }
 #mode-banner {
   position: absolute; top: 8px; left: 8px; line-height: 1.4;
   background: #5a1d1d; color: #ffd6d6; padding: 4px 8px; font-size: 12px; border-radius: 4px;
@@ -48,9 +49,9 @@ input[type='range'] { width: 100%; margin: 2px 0 6px; accent-color: #7fd4ff; }
 #wind-arrow { font-size: 20px; line-height: 1; color: #7fd4ff; }
 #map.placing { cursor: crosshair; }
 #status {
-  position: absolute; top: 250px; left: 0; width: 960px; text-align: center; line-height: 1.4; font-size: 14px;
+  position: absolute; top: 40%; left: 0; width: 100%; text-align: center; line-height: 1.4; font-size: 14px;
 }
-.credits { width: 960px; margin: 0; padding: 6px 8px; line-height: 1.4; font-size: 11px; color: var(--muted); }
+.credits { margin: 0; padding: 6px 8px; line-height: 1.4; font-size: 11px; color: var(--muted); }
 .credits a { color: inherit; }
 [hidden] { display: none !important; }
 
@@ -62,3 +63,48 @@ input[type='range'] { width: 100%; margin: 2px 0 6px; accent-color: #7fd4ff; }
 .legend .swatch { margin-right: 0; margin-left: 4px; }
 .legend .swatch:first-child { margin-left: 0; }
 .swatch.ring { background: none; border: 1.5px solid #ff4d5e; border-radius: 50%; }
+
+.controls {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: space-between;
+  padding: 6px 8px; line-height: 1.2; border-top: 1px solid var(--border); background: var(--panel);
+}
+.controls .group { display: flex; gap: 4px; align-items: center; }
+.controls button { width: auto; min-width: 36px; margin: 0; text-align: center; padding: 6px 10px; }
+.controls button[aria-pressed='true'] { background: #2d4a5c; border-color: #7fd4ff; }
+.controls button.debug[aria-pressed='true'] { background: #5a1d1d; border-color: #ff9b9b; }
+.controls #ctl-speed { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; font-size: 13px; }
+
+/* Touch screens: no keyboard shortcuts to show, and bigger targets. */
+@media (hover: none) {
+  .keys { display: none; }
+  .controls button { min-height: 40px; min-width: 44px; }
+  select, .actions button { min-height: 40px; }
+}
+
+/* Narrow screens: map on top, everything else below it. */
+@media (max-width: 1000px) {
+  .app { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px max(10px, env(safe-area-inset-right)) 24px max(10px, env(safe-area-inset-left)); }
+  header { flex-wrap: wrap; gap: 2px 12px; }
+  .map-wrap { max-width: none; }
+  aside { width: auto; }
+  #mode-banner { right: 8px; font-size: 11px; }
+  input[type='range'] { height: 28px; }
+}
+
+/* Phones in portrait: smaller print under the map. */
+@media (max-width: 640px) {
+  .credits { font-size: 10px; }
+  header span { font-size: 12px; }
+}
+
+/* Phones in landscape: map and panel side by side, map sized to fit the screen height. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .app { grid-template-columns: minmax(0, 1fr) 240px; gap: 8px; padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
+  header { display: none; }
+  .map-wrap { max-width: calc((100vh - 64px) * 1.6); }
+  .controls { gap: 4px 8px; padding: 4px 6px; }
+  .controls button { min-height: 34px; padding: 4px 8px; }
+  /* Pinch and double tap cover zooming here, and the buttons would need a second row. */
+  .controls .zoom-group { display: none; }
+  aside { width: 240px; max-height: calc(100vh - 12px); overflow-y: auto; position: sticky; top: 6px; }
+}

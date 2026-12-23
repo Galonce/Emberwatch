@@ -5,6 +5,7 @@ import { LAND_COVER } from './sim/fuel';
 import { MapRenderer, type LayerToggles, type ViewMode } from './render/mapRenderer';
 import type { PerimeterProduct } from './sensors/perimeter';
 import { createRng } from './util/rng';
+import { attachMapGestures } from './ui/mapGestures';
 import { LOCATIONS } from './locations/catalog';
 import { loadLocation, type LoadedLocation } from './locations/load';
 import { bearingOf, windAt, windFromBearing } from './locations/wind';
@@ -84,7 +85,7 @@ function tick(now: number): void {
   last = now;
   if (session) {
     if (!paused) advance(session, realDt * SPEEDS[speedIndex]!);
-    session.renderer.draw(mode, session.sim.snapshot(), session.picture, session.fleet.drones, layers, session.desk.latest, (p, now) => perimeterLabel(session!, p, now));
+    session.renderer.draw(mode, session.sim.snapshot(), session.picture, session.fleet.drones, layers, session.desk.latest, (p, now, short) => perimeterLabel(session!, p, now, short));
     updateHud(session);
   }
   requestAnimationFrame(tick);
@@ -103,7 +104,8 @@ function advance({ sim, fleet, picture, location, desk }: Session, simDt: number
   desk.update(sim.snapshot().time, picture, deskRng);
 }
 
-function perimeterLabel({ location }: Session, p: PerimeterProduct, now: number): string {
+function perimeterLabel({ location }: Session, p: PerimeterProduct, now: number, short: boolean): string {
+  if (short) return `Perimeter · ${minutesAgo(now - p.dataAsOf)}`;
   return `Approved perimeter · data ${formatClock(location.info.startLocal, p.dataAsOf)} · ${minutesAgo(now - p.dataAsOf)}`;
 }
 
@@ -153,9 +155,10 @@ function updateHud({ sim, picture, location }: Session): void {
     : `${hectares} ha reported burning`;
   el('mode-banner').hidden = mode !== 'truth';
   updateReports(session!, truth.time);
+  updateControls();
 
   el('probe').textContent = hovered === null
-    ? 'Point at the map to read the ground.'
+    ? (matchMedia('(hover: none)').matches ? 'Tap the map to read the ground.' : 'Point at the map to read the ground.')
     : describeCell(hovered, session!);
 }
 
@@ -215,19 +218,10 @@ function compass(deg: number): string {
   return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8]!;
 }
 
-function cellAt(e: MouseEvent): { x: number; y: number } | null {
-  if (!session) return null;
-  const box = canvas.getBoundingClientRect();
-  const { width, height } = session.location.map;
-  const x = Math.floor(((e.clientX - box.left) / box.width) * width);
-  const y = Math.floor(((e.clientY - box.top) / box.height) * height);
-  return x >= 0 && y >= 0 && x < width && y < height ? { x, y } : null;
-}
-
 function setPlacing(on: boolean): void {
   placingFire = on;
   canvas.classList.toggle('placing', on);
-  igniteButton.textContent = on ? 'Click the map…' : 'Move the fire';
+  igniteButton.textContent = on ? 'Tap the map…' : 'Move the fire';
 }
 
 for (const l of LOCATIONS) placeSelect.add(new Option(l.name, l.id));
@@ -251,17 +245,60 @@ windMode.addEventListener('change', () => {
   showWindInputs();
 });
 
-canvas.addEventListener('mousemove', (e) => {
-  const cell = cellAt(e);
-  hovered = cell && session ? cell.y * session.location.map.width + cell.x : null;
+attachMapGestures(canvas, () => session?.renderer ?? null, {
+  onHover(x, y) {
+    const cell = session?.renderer.cellAtClient(x, y);
+    hovered = cell && session ? cell.y * session.location.map.width + cell.x : null;
+  },
+  onLeave() { hovered = null; },
+  onTap(x, y) {
+    if (!session) return;
+    const cell = session.renderer.cellAtClient(x, y);
+    if (!cell) return;
+    if (placingFire) {
+      start(session.location, session.renderer, cell);
+      setPlacing(false);
+      return;
+    }
+    // On touch there is no hover, so a tap reads the ground under the finger, and stays.
+    hovered = cell.y * session.location.map.width + cell.x;
+  },
 });
-canvas.addEventListener('mouseleave', () => { hovered = null; });
-canvas.addEventListener('click', (e) => {
-  const cell = cellAt(e);
-  if (!placingFire || !cell || !session) return;
-  start(session.location, session.renderer, cell);
-  setPlacing(false);
-});
+
+/** On-screen controls: the same actions as the keyboard shortcuts, for touch screens. */
+const actions: Record<string, () => void> = {
+  pause: () => { paused = !paused; },
+  slower: () => { speedIndex = Math.max(0, speedIndex - 1); },
+  faster: () => { speedIndex = Math.min(SPEEDS.length - 1, speedIndex + 1); },
+  live: () => { layers.live = !layers.live; },
+  perimeter: () => { layers.perimeter = !layers.perimeter; },
+  truth: () => { mode = mode === 'operator' ? 'truth' : 'operator'; },
+  'zoom-in': () => zoomCenter(1.6),
+  'zoom-out': () => zoomCenter(1 / 1.6),
+  'reset-view': () => session?.renderer.resetView(),
+};
+function zoomCenter(factor: number): void {
+  const box = canvas.getBoundingClientRect();
+  session?.renderer.zoomAt(box.left + box.width / 2, box.top + box.height / 2, factor);
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-action]')) {
+  button.addEventListener('click', () => {
+    actions[button.dataset.action!]?.();
+    button.blur();
+  });
+}
+
+function updateControls(): void {
+  const set = (action: string, pressed: boolean) =>
+    document.querySelector(`[data-action="${action}"]`)?.setAttribute('aria-pressed', String(pressed));
+  set('pause', paused);
+  set('live', layers.live);
+  set('perimeter', layers.perimeter);
+  set('truth', mode === 'truth');
+  el('ctl-pause-label').textContent = paused ? 'Play' : 'Pause';
+  el('ctl-speed').textContent = `${SPEEDS[speedIndex]}×`;
+  el('reset-view-btn').hidden = !session?.renderer.zoomed;
+}
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') return setPlacing(false);
@@ -280,6 +317,8 @@ window.addEventListener('keydown', (e) => {
     speedIndex = Math.min(SPEEDS.length - 1, speedIndex + 1);
   } else if (e.key === '-') {
     speedIndex = Math.max(0, speedIndex - 1);
+  } else if (e.key === '0') {
+    session?.renderer.resetView();
   }
 });
 // Hand the keyboard back to the map after a choice, so the shortcuts keep working.
