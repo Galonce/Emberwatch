@@ -20,14 +20,26 @@ const NEIGHBORS: ReadonlyArray<readonly [number, number]> = [
 
 /** Tuning constants. Kept together so they're easy to find and adjust. */
 const TUNING = {
-  baseSpreadChance: 0.12,
-  windStrength: 0.12, // per m/s
+  baseSpreadChance: 0.06,
+  windStrength: 0.2, // per m/s
   slopeStrength: 3.0,
   minBurnSteps: 4,
   burnStepsPerFuel: 10,
   /** Fuel below this does not carry fire. */
   fuelThreshold: 0.12,
+  /** Steepest slope the model responds to (1 = 45°). Real terrain has cliffs; the exponential doesn't. */
+  maxSlope: 1,
+  /** No single step is a certainty, even uphill in a gale. */
+  maxSpreadChance: 0.95,
 };
+
+/** The parts of the world that come from a map rather than from the fire. */
+export interface GridTerrain {
+  fuel: Float32Array;
+  elevation: Float32Array;
+  /** Starting state per cell: Unburned or Barrier. */
+  state: Uint8Array;
+}
 
 export interface GridSimState {
   time: number;
@@ -57,6 +69,22 @@ export class GridFireSim implements FireSimulation {
     }
   }
 
+  /** A world with terrain from real map data. */
+  static fromTerrain(config: SimConfig, terrain: GridTerrain): GridFireSim {
+    const n = config.width * config.height;
+    if (terrain.fuel.length !== n || terrain.elevation.length !== n || terrain.state.length !== n) {
+      throw new Error('Terrain does not match the grid size');
+    }
+    return new GridFireSim(config, {
+      time: 0,
+      ...terrain,
+      burnLeft: new Uint16Array(n),
+      wind: { ...config.wind },
+      rngState: config.seed ^ 0x9e3779b9,
+    });
+  }
+
+  /** A synthetic world from noise. Used by tests. */
   static generateTerrain(config: SimConfig): GridSimState {
     const { width, height, seed } = config;
     const n = width * height;
@@ -106,9 +134,11 @@ export class GridFireSim implements FireSimulation {
         const dist = Math.hypot(dx, dy);
         const alignment = (dx * Math.cos(wind.direction) + dy * Math.sin(wind.direction)) / dist;
         const windFactor = Math.exp(TUNING.windStrength * wind.speed * alignment);
-        const slope = (elevation[j]! - elevation[i]!) / (dist * cellSize);
+        const rise = (elevation[j]! - elevation[i]!) / (dist * cellSize);
+        const slope = Math.max(-TUNING.maxSlope, Math.min(TUNING.maxSlope, rise));
         const slopeFactor = Math.exp(TUNING.slopeStrength * slope);
-        const p = 1 - Math.pow(1 - TUNING.baseSpreadChance * f * windFactor * slopeFactor / dist, timeScale);
+        const chance = Math.min(TUNING.maxSpreadChance, TUNING.baseSpreadChance * f * windFactor * slopeFactor / dist);
+        const p = 1 - Math.pow(1 - chance, timeScale);
         if (this.rng() < p) ignitions.push(j);
       }
       burnLeft[i] = burnLeft[i]! - 1;

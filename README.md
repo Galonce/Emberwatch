@@ -8,9 +8,10 @@ The structure is the same as a defense command-and-control picture, in a civilia
 
 ## Status
 
-**Stage 1: simulation and sensor picture** (current)
+**Stage 1: simulation and sensor picture, on real maps** (current)
 
 - [x] Stochastic grid fire model with fuel, wind and slope, behind a `FireSimulation` interface
+- [x] Real locations: satellite basemap, mapped vegetation, elevation and event wind
 - [x] Patrolling drones with sensor footprints
 - [x] Operator picture built only from drone reports, with known / estimated / unknown states
 - [x] Developer truth view (press `T`), clearly labeled
@@ -24,12 +25,52 @@ The forecast and suggestions are rule-based decision support, not machine learni
 ```
 src/
   sim/       Ground truth. GridFireSim implements the FireSimulation interface.
+  locations/ The list of real places, map loading, and wind records.
   sensors/   Drones and the OperatorPicture. The only bridge from truth to the UI.
   render/    Canvas rendering. Operator mode reads only the OperatorPicture.
-  scenario.ts  Map size, wind, ignition point, drone routes.
+  scenario.ts  Builds a run at a location: terrain, ignition point, drone routes.
+scripts/
+  build_locations.py  Generates public/locations/ from open datasets.
 ```
 
 The rule that holds it together: **nothing in the UI reads the simulation directly**, except the labeled developer view.
+
+The satellite map, roads and names stay faintly visible in unknown areas, because an operator would already have a map. Only the fire picture has to be earned by a drone.
+
+## Real locations
+
+Each location is a 9.6 x 6 km area in 30 m cells.
+
+| Location | Event | Wind |
+| --- | --- | --- |
+| Mount Carmel, Israel | Carmel forest fire, December 2, 2010 | Hourly, Haifa station |
+| Jerusalem Hills, Israel | Beit Meir fire, August 15, 2021 | Hourly, Jerusalem station |
+| Feather River canyon, California | Camp Fire, November 8, 2018 | 15 m/s reported at the scene, held constant |
+
+What drives the fire:
+
+- **Vegetation** (ESA WorldCover, 10 m) sets the fuel. Trees and shrubs carry the most. Roads and houses thin it out. Water, bare ground and built-up areas don't burn.
+- **Elevation** (Copernicus DEM, 30 m) sets the slope. Fire runs uphill faster.
+- **Wind** (NOAA hourly records) changes over the run. It can also be set by hand.
+
+What it leaves out: wind bending around terrain, embers starting new fires ahead of the front, fuel moisture, burning buildings and firefighting. These are scenarios set in real places, not reconstructions, and the model is not validated for real-world use. Forward spread was tuned to the same order as the rule of thumb of 10% of wind speed; it runs somewhat slower than that.
+
+To add a place, add it to `scripts/build_locations.py` and `src/locations/catalog.ts`, then run:
+
+```sh
+pip install rasterio pyarrow numpy pillow shapely
+python scripts/build_locations.py <location-id>
+```
+
+The generated files are committed, so the site needs no API keys and calls no map service.
+
+### Data credits
+
+- Contains modified Copernicus Sentinel data (2018, 2021).
+- © ESA WorldCover project 2021. Contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium. CC BY 4.0.
+- Copernicus DEM: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.
+- Roads and place names: © OpenStreetMap contributors, Overture Maps Foundation. ODbL.
+- Wind: NOAA Integrated Surface Database; NIST Camp Fire progression timeline.
 
 ## Running it
 

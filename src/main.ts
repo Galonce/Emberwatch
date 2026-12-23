@@ -1,87 +1,161 @@
 import './style.css';
-import { GridFireSim } from './sim/gridSim';
-import { advanceDrone, observe, OperatorPicture } from './sensors/operatorPicture';
+import { advanceDrone, observe } from './sensors/operatorPicture';
 import { Knowledge } from './sensors/types';
-import { CellState } from './sim/types';
+import { CellState, type Wind } from './sim/types';
+import { LAND_COVER } from './sim/fuel';
 import { MapRenderer, type ViewMode } from './render/mapRenderer';
-import { createDrones, findIgnitionCell, IGNITION, SCENARIO_CONFIG } from './scenario';
+import { LOCATIONS } from './locations/catalog';
+import { loadLocation, type LoadedLocation } from './locations/load';
+import { bearingOf, windAt, windFromBearing } from './locations/wind';
+import { createScenario, type Scenario } from './scenario';
 
-const CELL_PX = 6;
 const SPEEDS = [15, 30, 60, 120, 240];
 
-const sim = new GridFireSim(SCENARIO_CONFIG);
-const ignition = findIgnitionCell(sim.snapshot(), IGNITION.x, IGNITION.y);
-sim.ignite(ignition.x, ignition.y);
-const picture = new OperatorPicture(SCENARIO_CONFIG.width, SCENARIO_CONFIG.height);
-const drones = createDrones();
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
+const canvas = el<HTMLCanvasElement>('map');
+const placeSelect = el<HTMLSelectElement>('place');
+const windMode = el<HTMLSelectElement>('wind-mode');
+const windSpeed = el<HTMLInputElement>('wind-speed');
+const windFrom = el<HTMLInputElement>('wind-from');
+const igniteButton = el<HTMLButtonElement>('ignite');
 
-const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
-canvas.width = SCENARIO_CONFIG.width * CELL_PX;
-canvas.height = SCENARIO_CONFIG.height * CELL_PX;
-const renderer = new MapRenderer(canvas, SCENARIO_CONFIG.width, SCENARIO_CONFIG.height, sim.snapshot());
+interface Session extends Scenario {
+  location: LoadedLocation;
+  renderer: MapRenderer;
+  ignition: { x: number; y: number };
+}
 
-const hud = {
-  time: document.querySelector<HTMLElement>('#hud-time')!,
-  wind: document.querySelector<HTMLElement>('#hud-wind')!,
-  speed: document.querySelector<HTMLElement>('#hud-speed')!,
-  known: document.querySelector<HTMLElement>('#hud-known')!,
-  estimated: document.querySelector<HTMLElement>('#hud-estimated')!,
-  unknown: document.querySelector<HTMLElement>('#hud-unknown')!,
-  fire: document.querySelector<HTMLElement>('#hud-fire')!,
-  mode: document.querySelector<HTMLElement>('#mode-banner')!,
-};
-
+let session: Session | null = null;
+/** Counts location changes, so a slow download can't replace a newer choice. */
+let loadId = 0;
 let mode: ViewMode = 'operator';
 let paused = false;
+let placingFire = false;
 let speedIndex = 2;
+let hovered: number | null = null;
 /** Simulated seconds not yet consumed by a sim step. */
 let pending = 0;
 let last = performance.now();
 
+function currentWind(location: LoadedLocation, time: number): Wind {
+  return windMode.value === 'manual'
+    ? windFromBearing(windFrom.valueAsNumber, windSpeed.valueAsNumber)
+    : windAt(location.wind, time);
+}
+
+function start(location: LoadedLocation, renderer: MapRenderer, ignition: { x: number; y: number }): void {
+  session = {
+    location, renderer, ignition,
+    ...createScenario(location.map, location, currentWind(location, 0), ignition),
+  };
+  pending = 0;
+}
+
+async function openLocation(id: string): Promise<void> {
+  const info = LOCATIONS.find((l) => l.id === id) ?? LOCATIONS[0]!;
+  const request = ++loadId;
+  placeSelect.value = info.id;
+  setPlacing(false);
+  el('status').textContent = `Loading ${info.name}…`;
+  el('status').hidden = false;
+  try {
+    const location = await loadLocation(info);
+    if (request !== loadId) return;
+    hovered = null;
+    start(location, new MapRenderer(canvas, location.basemap, location.map), location.map.ignition);
+    history.replaceState(null, '', `#${info.id}`);
+    el('event').textContent = info.event;
+    el('note').textContent = info.note;
+    el('status').hidden = true;
+  } catch (error) {
+    if (request !== loadId) return;
+    console.error(error);
+    el('status').textContent = `Could not load ${info.name}. Check your connection and choose it again.`;
+    // Keep the selector honest about which map is still on screen.
+    placeSelect.value = session?.location.info.id ?? '';
+  }
+}
+
 function tick(now: number): void {
   const realDt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (!paused) {
-    const simDt = realDt * SPEEDS[speedIndex]!;
-    pending += simDt;
-    // Drones move continuously; the fire advances in fixed steps.
-    for (const d of drones) advanceDrone(d, simDt);
-    while (pending >= SCENARIO_CONFIG.stepSeconds) {
-      sim.step();
-      pending -= SCENARIO_CONFIG.stepSeconds;
-    }
-    const truth = sim.snapshot();
-    for (const d of drones) for (const o of observe(d, truth)) picture.apply(o);
+  if (session) {
+    if (!paused) advance(session, realDt * SPEEDS[speedIndex]!);
+    session.renderer.draw(mode, session.sim.snapshot(), session.picture, session.drones);
+    updateHud(session);
   }
-  const truth = sim.snapshot();
-  renderer.draw(mode, truth, picture, drones);
-  updateHud();
   requestAnimationFrame(tick);
 }
 
-function updateHud(): void {
+function advance({ sim, drones, picture, location }: Session, simDt: number): void {
+  pending += simDt;
+  // Drones move continuously; the fire advances in fixed steps.
+  for (const d of drones) advanceDrone(d, simDt);
+  while (pending >= sim.config.stepSeconds) {
+    sim.setWind(currentWind(location, sim.snapshot().time));
+    sim.step();
+    pending -= sim.config.stepSeconds;
+  }
+  const truth = sim.snapshot();
+  for (const d of drones) for (const o of observe(d, truth)) picture.apply(o);
+}
+
+function updateHud({ sim, picture, location }: Session): void {
   const truth = sim.snapshot();
   const n = truth.width * truth.height;
-  let known = 0, estimated = 0, unknown = 0, reportedBurning = 0;
+  let known = 0, estimated = 0, reportedBurning = 0;
   for (let i = 0; i < n; i++) {
     const k = picture.knowledgeAt(i, truth.time);
+    if (k === Knowledge.Unknown) continue;
     if (k === Knowledge.Known) known++;
-    else if (k === Knowledge.Estimated) estimated++;
-    else unknown++;
-    if (k !== Knowledge.Unknown && picture.reportedState[i] === CellState.Burning) reportedBurning++;
+    else estimated++;
+    if (picture.reportedState[i] === CellState.Burning) reportedBurning++;
   }
   const pct = (v: number) => `${Math.round((v / n) * 100)}%`;
-  hud.time.textContent = formatTime(truth.time);
-  const deg = Math.round(((truth.wind.direction * 180) / Math.PI + 360) % 360);
-  hud.wind.textContent = `${truth.wind.speed.toFixed(0)} m/s toward ${compass(deg)}`;
-  hud.speed.textContent = paused ? 'Paused' : `${SPEEDS[speedIndex]}×`;
-  hud.known.textContent = pct(known);
-  hud.estimated.textContent = pct(estimated);
-  hud.unknown.textContent = pct(unknown);
-  hud.fire.textContent = mode === 'truth'
-    ? `${sim.burningCount} cells burning (truth)`
-    : `${reportedBurning} cells reported burning`;
-  hud.mode.hidden = mode !== 'truth';
+  el('hud-time').textContent = formatTime(truth.time);
+  el('hud-local').textContent = formatLocal(location.info.startLocal, truth.time);
+  el('hud-speed').textContent = paused ? 'Paused' : `${SPEEDS[speedIndex]}×`;
+
+  const wind = currentWind(location, truth.time);
+  const from = bearingOf(wind);
+  el('hud-wind').textContent = wind.speed < 0.3 ? 'Calm' : `${wind.speed.toFixed(1)} m/s from ${compass(from)}`;
+  el('wind-arrow').style.transform = `rotate(${from + 180}deg)`;
+  el('wind-arrow').style.opacity = wind.speed < 0.3 ? '0.2' : '1';
+  const manual = windMode.value === 'manual';
+  el('wind-manual').hidden = !manual;
+  el('wind-source').textContent = manual ? 'Set by hand' : location.info.windSource;
+
+  el('hud-known').textContent = pct(known);
+  el('hud-estimated').textContent = pct(estimated);
+  el('hud-unknown').textContent = pct(n - known - estimated);
+  const cells = mode === 'truth' ? sim.burningCount : reportedBurning;
+  const hectares = Math.round((cells * sim.config.cellSize ** 2) / 10_000);
+  el('hud-fire').textContent = mode === 'truth'
+    ? `${hectares} ha burning (truth)`
+    : `${hectares} ha reported burning`;
+  el('mode-banner').hidden = mode !== 'truth';
+
+  el('probe').textContent = hovered === null
+    ? 'Point at the map to read the ground.'
+    : describeCell(hovered, session!);
+}
+
+/** Terrain comes from the base map, which any operator would have. Fire status comes only from drone reports. */
+function describeCell(i: number, { location, picture, sim }: Session): string {
+  const { width, cellSize } = location.map;
+  const e = location.elevation;
+  const x = i % width;
+  const left = e[x > 0 ? i - 1 : i]!;
+  const right = e[x < width - 1 ? i + 1 : i]!;
+  const up = e[i >= width ? i - width : i]!;
+  const down = e[i + width < e.length ? i + width : i]!;
+  const slope = Math.round((Math.atan(Math.hypot(right - left, down - up) / (2 * cellSize)) * 180) / Math.PI);
+  const ground = `${LAND_COVER[location.cover[i]!]?.name ?? 'Unmapped'}, ${e[i]} m, ${slope}° slope.`;
+  const seen = picture.lastSeen[i]!;
+  if (seen < 0) return `${ground} Never seen by a drone.`;
+  const age = Math.floor((sim.snapshot().time - seen) / 60);
+  const states = ['no fire', 'burning', 'burned', 'nothing to burn'];
+  return `${ground} Reported ${states[picture.reportedState[i]!]}, ${age < 1 ? 'just now' : `${age} min ago`}.`;
 }
 
 function formatTime(seconds: number): string {
@@ -90,13 +164,70 @@ function formatTime(seconds: number): string {
   return `T+${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-function compass(deg: number): string {
-  // Canvas y points down, so 90° is south.
-  const names = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
-  return names[Math.round(deg / 45) % 8]!;
+/** Wall-clock time at the site. UTC is used only to keep the viewer's own time zone out of it. */
+function formatLocal(startLocal: string, seconds: number): string {
+  const date = new Date(Date.parse(`${startLocal}:00Z`) + seconds * 1000);
+  return date.toLocaleString('en-US', {
+    timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
 }
 
+function compass(deg: number): string {
+  return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8]!;
+}
+
+function cellAt(e: MouseEvent): { x: number; y: number } | null {
+  if (!session) return null;
+  const box = canvas.getBoundingClientRect();
+  const { width, height } = session.location.map;
+  const x = Math.floor(((e.clientX - box.left) / box.width) * width);
+  const y = Math.floor(((e.clientY - box.top) / box.height) * height);
+  return x >= 0 && y >= 0 && x < width && y < height ? { x, y } : null;
+}
+
+function setPlacing(on: boolean): void {
+  placingFire = on;
+  canvas.classList.toggle('placing', on);
+  igniteButton.textContent = on ? 'Click the map…' : 'Move the fire';
+}
+
+for (const l of LOCATIONS) placeSelect.add(new Option(l.name, l.id));
+placeSelect.addEventListener('change', () => void openLocation(placeSelect.value));
+igniteButton.addEventListener('click', () => setPlacing(!placingFire));
+el('restart').addEventListener('click', () => {
+  if (session) start(session.location, session.renderer, session.ignition);
+});
+const showWindInputs = () => {
+  el('wind-speed-value').textContent = `${windSpeed.value} m/s`;
+  el('wind-from-value').textContent = `${windFrom.value}° (${compass(windFrom.valueAsNumber)})`;
+};
+windSpeed.addEventListener('input', showWindInputs);
+windFrom.addEventListener('input', showWindInputs);
+windMode.addEventListener('change', () => {
+  // Start manual control from the wind that is blowing now, so switching changes nothing by itself.
+  if (windMode.value !== 'manual' || !session) return;
+  const wind = windAt(session.location.wind, session.sim.snapshot().time);
+  windSpeed.value = String(wind.speed);
+  windFrom.value = String(Math.round(bearingOf(wind)));
+  showWindInputs();
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  const cell = cellAt(e);
+  hovered = cell && session ? cell.y * session.location.map.width + cell.x : null;
+});
+canvas.addEventListener('mouseleave', () => { hovered = null; });
+canvas.addEventListener('click', (e) => {
+  const cell = cellAt(e);
+  if (!placingFire || !cell || !session) return;
+  start(session.location, session.renderer, cell);
+  setPlacing(false);
+});
+
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') return setPlacing(false);
+  // Leave keys alone while a form control has focus: Space and letters mean something there.
+  if (e.target instanceof HTMLElement && e.target.closest('select, input, button')) return;
   if (e.key === ' ') {
     paused = !paused;
     e.preventDefault();
@@ -108,5 +239,9 @@ window.addEventListener('keydown', (e) => {
     speedIndex = Math.max(0, speedIndex - 1);
   }
 });
+// Hand the keyboard back to the map after a choice, so the shortcuts keep working.
+for (const control of [placeSelect, windMode, windSpeed, windFrom]) control.addEventListener('change', () => control.blur());
+for (const button of [igniteButton, el('restart')]) button.addEventListener('click', () => button.blur());
 
+void openLocation(location.hash.slice(1));
 requestAnimationFrame(tick);

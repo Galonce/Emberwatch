@@ -64,4 +64,25 @@ describe('GridFireSim', () => {
     for (let i = 0; i < 30; i++) copy.step();
     expect(burnedOrBurning(sim)).toBe(before);
   });
+
+  it('runs uphill faster than downhill, and survives cliffs', () => {
+    const cfg: SimConfig = { ...config, wind: { direction: 0, speed: 0 } };
+    const n = cfg.width * cfg.height;
+    const run = (risePerCell: number) => {
+      const elevation = Float32Array.from({ length: n }, (_, i) => (i % cfg.width) * risePerCell);
+      const sim = GridFireSim.fromTerrain(cfg, { fuel: new Float32Array(n).fill(0.8), elevation, state: new Uint8Array(n) });
+      sim.ignite(30, 30);
+      for (let i = 0; i < 25; i++) sim.step();
+      let up = 0, down = 0;
+      sim.snapshot().state.forEach((s, i) => {
+        if (s === CellState.Unburned) return;
+        if (i % cfg.width > 30) up++; else if (i % cfg.width < 30) down++;
+      });
+      return { up, down };
+    };
+    const hill = run(10);
+    expect(hill.up).toBeGreaterThan(hill.down * 1.5);
+    const cliff = run(300);
+    expect(cliff.up).toBeGreaterThan(cliff.down);
+  });
 });
