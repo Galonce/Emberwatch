@@ -43,6 +43,7 @@ select, button {
   background: #222a35; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;
 }
 button:hover, select:hover { border-color: var(--muted); }
+button, select { touch-action: manipulation; }
 input[type='range'] { width: 100%; margin: 2px 0 6px; accent-color: #7fd4ff; }
 .actions { display: flex; gap: 6px; }
 .actions button { text-align: center; white-space: nowrap; }
@@ -77,6 +78,9 @@ input[type='range'] { width: 100%; margin: 2px 0 6px; accent-color: #7fd4ff; }
 /* Touch screens: no keyboard shortcuts to show, and bigger targets. */
 @media (hover: none) {
   .keys { display: none; }
+  /* iOS zooms the page when a control under 16px gets focus. */
+  select, input, button { font-size: 16px; }
+  .controls #ctl-speed { font-size: 15px; }
   .controls button { min-height: 40px; min-width: 44px; }
   select, .actions button { min-height: 40px; }
 }
@@ -99,12 +103,13 @@ input[type='range'] { width: 100%; margin: 2px 0 6px; accent-color: #7fd4ff; }
 
 /* Phones in landscape: map and panel side by side, map sized to fit the screen height. */
 @media (orientation: landscape) and (max-height: 520px) {
-  .app { grid-template-columns: minmax(0, 1fr) 240px; gap: 8px; padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
+  .app { grid-template-columns: max-content minmax(0, 1fr); gap: 8px; padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
   header { display: none; }
-  .map-wrap { max-width: calc((100vh - 64px) * 1.6); }
+  /* As wide as the screen height allows, leaving at least 220px for the panel. */
+  .map-wrap { width: min(calc(100vw - 240px), calc((100vh - 64px) * 1.6)); width: min(calc(100vw - 240px), calc((100dvh - 64px) * 1.6)); max-width: none; }
   .controls { gap: 4px 8px; padding: 4px 6px; }
   .controls button { min-height: 34px; padding: 4px 8px; }
   /* Pinch and double tap cover zooming here, and the buttons would need a second row. */
   .controls .zoom-group { display: none; }
-  aside { width: 240px; max-height: calc(100vh - 12px); overflow-y: auto; position: sticky; top: 6px; }
+  aside { width: auto; min-width: 0; max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); overflow-y: auto; position: sticky; top: 6px; }
 }

@@ -165,7 +165,8 @@ export class MapRenderer {
     const px = this.image.data;
     const { width, height } = this.image;
     const now = truth.time;
-    const pulse = 0.75 + 0.25 * Math.sin(now / 20);
+    // Pulse on the real clock, so active fire flickers the same at any sim speed.
+    const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 300);
     const put = (o: number, c: RGB, alpha: number) => {
       px[o] = c[0];
       px[o + 1] = c[1];

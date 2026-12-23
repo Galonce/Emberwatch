@@ -11,7 +11,9 @@ import { loadLocation, type LoadedLocation } from './locations/load';
 import { bearingOf, windAt, windFromBearing } from './locations/wind';
 import { createScenario, type Scenario } from './scenario';
 
-const SPEEDS = [15, 30, 60, 120, 240];
+/** Sim seconds per real second. 1× is real time; the default is slow enough to follow drones and reports. */
+const SPEEDS = [1, 5, 10, 30, 60, 120, 240];
+const DEFAULT_SPEED = 10;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const canvas = el<HTMLCanvasElement>('map');
@@ -35,7 +37,7 @@ const layers: LayerToggles = { live: true, perimeter: true };
 const deskRng = createRng(7);
 let paused = false;
 let placingFire = false;
-let speedIndex = 2;
+let speedIndex = SPEEDS.indexOf(DEFAULT_SPEED);
 let hovered: number | null = null;
 /** Simulated seconds not yet consumed by a sim step. */
 let pending = 0;
@@ -203,7 +205,9 @@ function describeCell(i: number, { location, picture, sim }: Session): string {
 function formatTime(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
-  return `T+${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  const sec = Math.floor(seconds % 60);
+  const pad = (v: number) => String(v).padStart(2, '0');
+  return `T+${pad(h)}:${pad(m)}:${pad(sec)}`;
 }
 
 /** Wall-clock time at the site. UTC is used only to keep the viewer's own time zone out of it. */
