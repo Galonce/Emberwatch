@@ -1,6 +1,6 @@
 # Emberwatch
 
-**[Try it live →](https://galonce.github.io/Emberwatch/)** (desktop browser)
+**[Try it live →](https://galonce.github.io/Emberwatch/)** (desktop, tablet or phone)
 
 A browser-based wildfire operator interface about one problem: **making decisions from incomplete drone data.**
 
@@ -96,7 +96,7 @@ npm test          # unit tests (Vitest)
 npm run build     # type-check and production build
 ```
 
-Desktop browsers only. Keys: `Space` pause, `+` / `-` sim speed, `T` truth view.
+Works on desktop and touch screens. On a phone or tablet: pinch to zoom, drag to pan, double tap to zoom in, tap to read the ground, and use the buttons under the map. On desktop: scroll to zoom, drag to pan, and keys `Space` pause, `+` / `-` sim speed, `L` / `P` report layers, `T` truth view, `0` fit the map.
 
 ## Deploying
 
