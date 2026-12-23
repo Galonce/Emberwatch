@@ -1,148 +1,144 @@
 import { CellState, type SimSnapshot } from '../sim/types';
 import { Knowledge, type Drone } from '../sensors/types';
 import type { OperatorPicture } from '../sensors/operatorPicture';
+import type { MapData } from '../locations/load';
 import { COLORS, type RGB } from './palette';
 
 export type ViewMode = 'operator' | 'truth';
 
 /**
- * Draws the map. In 'operator' mode it reads only the OperatorPicture.
- * 'truth' mode is a developer view of the simulation, clearly labeled in the UI.
+ * Draws the map: satellite basemap, then a per-cell overlay, then roads, names and drones.
+ *
+ * The basemap is prior knowledge, like a paper map, so it stays faintly visible in unknown
+ * areas. Everything about the FIRE comes from the overlay, and in 'operator' mode the overlay
+ * reads only the OperatorPicture. 'truth' mode is a developer view, clearly labeled in the UI.
  */
 export class MapRenderer {
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly buffer: OffscreenCanvas;
-  private readonly bufferCtx: OffscreenCanvasRenderingContext2D;
+  private readonly overlay: OffscreenCanvas;
+  private readonly overlayCtx: OffscreenCanvasRenderingContext2D;
   private readonly image: ImageData;
-  /** Static terrain color (fuel + hillshade) per cell, computed once. */
-  private readonly terrain: Uint8ClampedArray;
+  /** Roads, place names and scale bar never change, so they are drawn once. */
+  private readonly reference: OffscreenCanvas;
+  private readonly scale: number;
 
-  constructor(
-    private readonly canvas: HTMLCanvasElement,
-    private readonly width: number,
-    private readonly height: number,
-    snapshot: SimSnapshot,
-  ) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly basemap: ImageBitmap, map: MapData) {
+    canvas.width = basemap.width;
+    canvas.height = basemap.height;
+    this.scale = basemap.width / map.width;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D not supported');
     this.ctx = ctx;
-    this.buffer = new OffscreenCanvas(width, height);
-    const bctx = this.buffer.getContext('2d');
-    if (!bctx) throw new Error('OffscreenCanvas 2D not supported');
-    this.bufferCtx = bctx;
-    this.image = bctx.createImageData(width, height);
-    this.terrain = buildTerrain(snapshot);
-  }
-
-  get cellPixels(): number {
-    return this.canvas.width / this.width;
+    this.overlay = new OffscreenCanvas(map.width, map.height);
+    const octx = this.overlay.getContext('2d');
+    if (!octx) throw new Error('OffscreenCanvas 2D not supported');
+    this.overlayCtx = octx;
+    this.image = octx.createImageData(map.width, map.height);
+    this.reference = drawReference(map, basemap.width, basemap.height, this.scale);
   }
 
   draw(mode: ViewMode, truth: SimSnapshot, picture: OperatorPicture, drones: readonly Drone[]): void {
     const px = this.image.data;
-    const n = this.width * this.height;
+    const { width, height } = this.image;
     const now = truth.time;
     const pulse = 0.75 + 0.25 * Math.sin(now / 20);
+    const put = (o: number, c: RGB, alpha: number) => {
+      px[o] = c[0];
+      px[o + 1] = c[1];
+      px[o + 2] = c[2];
+      px[o + 3] = alpha * 255;
+    };
 
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < width * height; i++) {
       const o = i * 4;
-      let state: number;
-      let knowledge: Knowledge;
-      if (mode === 'truth') {
-        state = truth.state[i]!;
-        knowledge = Knowledge.Known;
-      } else {
-        knowledge = picture.knowledgeAt(i, now);
-        state = picture.reportedState[i]!;
-      }
+      const knowledge = mode === 'truth' ? Knowledge.Known : picture.knowledgeAt(i, now);
+      const state = mode === 'truth' ? truth.state[i]! : picture.reportedState[i]!;
 
       if (knowledge === Knowledge.Unknown) {
-        // Subtle checker so "unknown" reads as a texture, not as dark terrain.
-        const x = i % this.width;
-        const y = (i - x) / this.width;
-        const c = COLORS.unknown;
-        const k = ((x >> 1) + (y >> 1)) % 2 === 0 ? 0 : 6;
-        px[o] = c[0] + k;
-        px[o + 1] = c[1] + k;
-        px[o + 2] = c[2] + k;
-        px[o + 3] = 255;
+        // Checker so "unknown" reads as a texture, not as dark terrain.
+        const x = i % width;
+        const y = (i - x) / width;
+        put(o, COLORS.unknown, ((x >> 1) + (y >> 1)) % 2 === 0 ? 0.8 : 0.7);
         continue;
       }
-
-      let r: number, g: number, b: number;
-      switch (state) {
-        case CellState.Burning: {
-          const c = COLORS.burning;
-          r = c[0]; g = c[1] * pulse; b = c[2];
-          break;
-        }
-        case CellState.Burned:
-          [r, g, b] = COLORS.burned;
-          break;
-        case CellState.Barrier:
-          [r, g, b] = COLORS.barrier;
-          break;
-        default:
-          r = this.terrain[i * 3]!;
-          g = this.terrain[i * 3 + 1]!;
-          b = this.terrain[i * 3 + 2]!;
+      const stale = knowledge === Knowledge.Estimated;
+      if (state === CellState.Burning) {
+        const c = COLORS.burning;
+        // Old reports of fire stop pulsing and fade, but stay unmistakably fire.
+        put(o, stale ? [200, 116, 70] : [c[0], c[1] * pulse, c[2]], stale ? 0.8 : 0.95);
+      } else if (state === CellState.Burned) {
+        put(o, stale ? COLORS.stale : COLORS.burned, stale ? 0.85 : 0.78);
+      } else {
+        put(o, COLORS.stale, stale ? 0.5 : 0);
       }
-
-      if (knowledge === Knowledge.Estimated) {
-        // Stale information: desaturate and dim toward the unknown color.
-        const grey = (r + g + b) / 3;
-        const u = COLORS.unknown;
-        r = mix(mix(r, grey, 0.6), u[0], 0.35);
-        g = mix(mix(g, grey, 0.6), u[1], 0.35);
-        b = mix(mix(b, grey, 0.6), u[2], 0.35);
-      }
-      px[o] = r;
-      px[o + 1] = g;
-      px[o + 2] = b;
-      px[o + 3] = 255;
     }
+    this.overlayCtx.putImageData(this.image, 0, 0);
 
-    this.bufferCtx.putImageData(this.image, 0, 0);
     const ctx = this.ctx;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.buffer, 0, 0, this.canvas.width, this.canvas.height);
+    ctx.drawImage(this.basemap, 0, 0);
+    ctx.drawImage(this.overlay, 0, 0, this.canvas.width, this.canvas.height);
+    ctx.drawImage(this.reference, 0, 0);
 
-    const s = this.cellPixels;
+    const s = this.scale;
+    ctx.font = '600 11px system-ui, sans-serif';
     for (const d of drones) {
       ctx.beginPath();
       ctx.arc(d.x * s, d.y * s, d.sensorRadius * s, 0, Math.PI * 2);
       ctx.strokeStyle = COLORS.droneFootprint;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(d.x * s, d.y * s, 4, 0, Math.PI * 2);
       ctx.fillStyle = COLORS.drone;
       ctx.fill();
-      ctx.font = '11px system-ui, sans-serif';
-      ctx.fillText(d.id, d.x * s + 7, d.y * s - 7);
+      haloText(ctx, d.id, d.x * s + 7, d.y * s - 7, COLORS.drone);
     }
   }
 }
 
-function buildTerrain(snap: SimSnapshot): Uint8ClampedArray {
-  const { width, height, fuel, elevation } = snap;
-  const out = new Uint8ClampedArray(width * height * 3);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      const left = elevation[y * width + Math.max(0, x - 1)]!;
-      const up = elevation[Math.max(0, y - 1) * width + x]!;
-      const e = elevation[i]!;
-      // Light from the northwest.
-      const shade = 1 + Math.max(-0.25, Math.min(0.25, ((e - left) + (e - up)) * 0.02));
-      const c = mixRgb(COLORS.lowFuel, COLORS.highFuel, fuel[i]!);
-      out[i * 3] = c[0] * shade;
-      out[i * 3 + 1] = c[1] * shade;
-      out[i * 3 + 2] = c[2] * shade;
-    }
+function drawReference(map: MapData, width: number, height: number, scale: number): OffscreenCanvas {
+  const layer = new OffscreenCanvas(width, height);
+  const ctx = layer.getContext('2d')!;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = COLORS.road;
+  for (const road of map.roads) {
+    ctx.lineWidth = road.rank === 2 ? 2 : 1;
+    ctx.beginPath();
+    for (const [x, y] of road.points) ctx.lineTo(x * scale, y * scale);
+    ctx.stroke();
   }
-  return out;
+
+  ctx.font = '600 12px system-ui, sans-serif';
+  for (const p of map.places) {
+    const w = ctx.measureText(p.name).width;
+    const x = Math.min(width - w - 6, Math.max(6, p.x * scale - w / 2));
+    haloText(ctx, p.name, x, Math.min(height - 8, Math.max(16, p.y * scale)), COLORS.label);
+  }
+
+  const km = 1000 / map.cellSize * scale;
+  const y = height - 14;
+  ctx.fillStyle = COLORS.labelHalo;
+  ctx.fillRect(10, y - 20, km + 14, 28);
+  ctx.strokeStyle = COLORS.label;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(17, y - 5);
+  ctx.lineTo(17, y);
+  ctx.lineTo(17 + km, y);
+  ctx.lineTo(17 + km, y - 5);
+  ctx.stroke();
+  haloText(ctx, '1 km', 17 + km / 2 - 12, y - 5, COLORS.label);
+  return layer;
 }
 
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const mixRgb = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+function haloText(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, text: string, x: number, y: number, color: string,
+): void {
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = COLORS.labelHalo;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}

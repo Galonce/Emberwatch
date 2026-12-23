@@ -3,11 +3,12 @@ export type RGB = readonly [number, number, number];
 
 export const COLORS = {
   unknown: [22, 26, 32] as RGB,
-  lowFuel: [138, 128, 96] as RGB,
-  highFuel: [52, 92, 54] as RGB,
-  barrier: [58, 86, 112] as RGB,
+  stale: [70, 75, 82] as RGB,
   burning: [255, 110, 30] as RGB,
-  burned: [48, 40, 38] as RGB,
+  burned: [28, 20, 18] as RGB,
   drone: '#7fd4ff',
-  droneFootprint: 'rgba(127, 212, 255, 0.35)',
+  droneFootprint: 'rgba(127, 212, 255, 0.7)',
+  road: 'rgba(255, 255, 255, 0.45)',
+  label: '#f2f5f8',
+  labelHalo: 'rgba(10, 13, 17, 0.85)',
 };

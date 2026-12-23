@@ -13,14 +13,41 @@
         <span>Wildfire operator picture, built only from drone reports</span>
       </header>
       <div class="map-wrap">
-        <canvas id="map"></canvas>
+        <canvas id="map" width="960" height="600"></canvas>
+        <div id="status">Loading…</div>
         <div id="mode-banner" hidden>GROUND TRUTH (developer view). Operators never see this. Press T to return.</div>
+        <p class="credits">
+          Contains modified Copernicus Sentinel data (2018, 2021). Land cover © ESA WorldCover 2021. Elevation: Copernicus DEM, © DLR and Airbus, provided by ESA.
+          Roads and names © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps Foundation</a>. Wind: NOAA, NIST.
+        </p>
       </div>
       <aside>
+        <h2><label for="place">Location</label></h2>
+        <select id="place"></select>
+        <p id="event"></p>
+        <div class="actions">
+          <button id="ignite" type="button">Move the fire</button>
+          <button id="restart" type="button">Restart</button>
+        </div>
+
         <h2>Clock</h2>
-        <div class="row"><span>Time</span><b id="hud-time">T+00:00</b></div>
+        <div class="row"><span>Elapsed</span><b id="hud-time">T+00:00</b></div>
+        <div class="row"><span>Local</span><b id="hud-local"></b></div>
         <div class="row"><span>Speed</span><b id="hud-speed"></b></div>
-        <div class="row"><span>Wind</span><b id="hud-wind"></b></div>
+
+        <h2><label for="wind-mode">Wind</label></h2>
+        <div class="row"><b id="hud-wind"></b><span id="wind-arrow" aria-hidden="true">↑</span></div>
+        <select id="wind-mode">
+          <option value="recorded">From the real event</option>
+          <option value="manual">Set by hand</option>
+        </select>
+        <div id="wind-manual" hidden>
+          <label class="row" for="wind-speed"><span>Speed</span><b id="wind-speed-value"></b></label>
+          <input id="wind-speed" type="range" min="0" max="25" step="0.5" value="5" />
+          <label class="row" for="wind-from"><span>From</span><b id="wind-from-value"></b></label>
+          <input id="wind-from" type="range" min="0" max="359" step="1" value="90" />
+        </div>
+        <p id="wind-source"></p>
 
         <h2>Picture coverage</h2>
         <div class="row"><span><i class="swatch" style="background: var(--known)"></i>Known (seen &lt; 2 min)</span><b id="hud-known"></b></div>
@@ -30,12 +57,18 @@
         <h2>Fire</h2>
         <div class="row"><span><i class="swatch" style="background: var(--fire)"></i><span id="hud-fire"></span></span></div>
 
+        <h2>Ground</h2>
+        <p id="probe"></p>
+
         <h2>Keys</h2>
         <div class="keys">
           <div class="row"><span><kbd>Space</kbd></span><span>Pause</span></div>
           <div class="row"><span><kbd>+</kbd> <kbd>-</kbd></span><span>Sim speed</span></div>
           <div class="row"><span><kbd>T</kbd></span><span>Truth view (debug)</span></div>
         </div>
+
+        <h2>About this place</h2>
+        <p id="note"></p>
       </aside>
     </div>
     <script type="module" src="/src/main.ts"></script>
