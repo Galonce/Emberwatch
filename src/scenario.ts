@@ -2,18 +2,19 @@ import { GridFireSim } from './sim/gridSim';
 import { terrainFromLandCover } from './sim/fuel';
 import { CellState, type SimConfig, type SimSnapshot, type Wind } from './sim/types';
 import { OperatorPicture } from './sensors/operatorPicture';
-import type { Drone } from './sensors/types';
+import { Drone } from './sensors/drone';
+import { Fleet } from './sensors/fleet';
+import type { Point } from './sensors/types';
+import { createRng } from './util/rng';
 import type { Layers, MapData } from './locations/load';
 
 const STEP_SECONDS = 30;
 const SEED = 20261217;
-const DRONE_SPEED_MPS = 15;
-const SENSOR_RADIUS_M = 300;
 
 export interface Scenario {
   sim: GridFireSim;
   picture: OperatorPicture;
-  drones: Drone[];
+  fleet: Fleet;
 }
 
 /** A fresh run at a real location: the fire starts at the burnable cell nearest to `ignition`. */
@@ -27,29 +28,47 @@ export function createScenario(map: MapData, layers: Layers, wind: Wind, ignitio
     const i = (start.y + dy) * width + start.x + dx;
     if (sim.snapshot().state[i] === CellState.Unburned) sim.ignite(start.x + dx, start.y + dy);
   }
-  return { sim, picture: new OperatorPicture(width, height), drones: createDrones(map, start, wind) };
+  return { sim, picture: new OperatorPicture(width, height), fleet: createFleet(map, layers.elevation, start, wind, seed) };
 }
 
-/** Two drones work the reported fire (one around it, one downwind); two patrol the wider area. */
-function createDrones(map: MapData, fire: { x: number; y: number }, wind: Wind): Drone[] {
+/**
+ * One UAS team, launching from a spot upwind of the reported start (the safe side), flying four
+ * drones with different jobs. Batteries are staggered, as a real team would, so the drones
+ * don't all fly home at once.
+ */
+function createFleet(map: MapData, elevation: Float32Array, fire: Point, wind: Wind, seed: number): Fleet {
   const { width, height, cellSize } = map;
-  const clampX = (x: number) => Math.min(width - 8, Math.max(8, x));
-  const clampY = (y: number) => Math.min(height - 8, Math.max(8, y));
-  const box = (cx: number, cy: number, rx: number, ry: number) =>
-    [[cx - rx, cy - ry], [cx + rx, cy - ry], [cx + rx, cy + ry], [cx - rx, cy + ry]]
-      .map(([x, y]) => ({ x: clampX(x!), y: clampY(y!) }));
-  const drone = (id: string, route: Drone['route']): Drone => ({
-    id, x: route[0]!.x, y: route[0]!.y, route, routeIndex: 0,
-    speed: DRONE_SPEED_MPS / cellSize,
-    sensorRadius: SENSOR_RADIUS_M / cellSize,
+  const terrain = { width, height, cellSize, elevation };
+  const rng = createRng(seed ^ 0xd20e);
+  const clampX = (x: number) => Math.min(width - 6, Math.max(6, x));
+  const clampY = (y: number) => Math.min(height - 6, Math.max(6, y));
+  const at = (dist: number, angle: number): Point => ({
+    x: clampX(fire.x + Math.cos(angle) * dist), y: clampY(fire.y + Math.sin(angle) * dist),
   });
-  const ahead = 45;
-  return [
-    drone('D1', box(fire.x, fire.y, 14, 14)),
-    drone('D2', box(fire.x + Math.cos(wind.direction) * ahead, fire.y + Math.sin(wind.direction) * ahead, 24, 20)),
-    drone('D3', box(width * 0.27, height * 0.5, width * 0.18, height * 0.3)),
-    drone('D4', box(width * 0.73, height * 0.5, width * 0.18, height * 0.3)),
+  const cells = (m: number) => m / cellSize;
+  const home = at(cells(1500), wind.direction + Math.PI);
+  const downwind = at(cells(1800), wind.direction);
+  const box = (c: Point, rx: number, ry: number): Point[] => [
+    { x: clampX(c.x - rx), y: clampY(c.y - ry) }, { x: clampX(c.x + rx), y: clampY(c.y + ry) },
   ];
+  const drones = [
+    // Watches the fire itself, orbiting with the camera turned inward.
+    new Drone('D1', { kind: 'orbit', center: { ...fire }, radius: cells(450), clockwise: true, followFire: true },
+      home, 150, 1.0, terrain, rng),
+    // Searches ahead of the fire for spot fires and the head's progress.
+    new Drone('D2', { kind: 'scout', waypoints: box(downwind, cells(1500), cells(1200)) }, home, 180, 0.8, terrain, rng),
+    // Flies mapping lanes over the fire area, camera straight down.
+    new Drone('D3', {
+      kind: 'survey',
+      from: { x: clampX(fire.x - cells(900)), y: clampY(fire.y - cells(700)) },
+      to: { x: clampX(fire.x + cells(900)), y: clampY(fire.y + cells(700)) },
+      spacing: cells(160),
+    }, home, 300, 0.6, terrain, rng),
+    // Checks the wider area: the flanks and anything the others aren't covering.
+    new Drone('D4', { kind: 'scout', waypoints: box({ x: width / 2, y: height / 2 }, width * 0.45, height * 0.45) },
+      home, 200, 0.4, terrain, rng),
+  ];
+  return new Fleet(drones, fire, seed);
 }
 
 /**

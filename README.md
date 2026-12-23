@@ -12,7 +12,8 @@ The structure is the same as a defense command-and-control picture, in a civilia
 
 - [x] Stochastic grid fire model with fuel, wind and slope, behind a `FireSimulation` interface
 - [x] Real locations: satellite basemap, mapped vegetation, elevation and event wind
-- [x] Patrolling drones with sensor footprints
+- [x] Drone cameras projected onto the terrain: oblique views are trapezoids, ridges hide what's behind them
+- [x] Drones flown by crews on tasks (orbit the fire, survey lanes, scout stale areas), with wandering headings, wind drift and battery swaps
 - [x] Operator picture built only from drone reports, with known / estimated / unknown states
 - [x] Developer truth view (press `T`), clearly labeled
 - [ ] Stage 2: 30-minute probabilistic spread forecast (many perturbed runs in a Web Worker)
@@ -26,7 +27,7 @@ The forecast and suggestions are rule-based decision support, not machine learni
 src/
   sim/       Ground truth. GridFireSim implements the FireSimulation interface.
   locations/ The list of real places, map loading, and wind records.
-  sensors/   Drones and the OperatorPicture. The only bridge from truth to the UI.
+  sensors/   Cameras, drone flight, the Fleet and the OperatorPicture. The only bridge from truth to the UI.
   render/    Canvas rendering. Operator mode reads only the OperatorPicture.
   scenario.ts  Builds a run at a location: terrain, ignition point, drone routes.
 scripts/
@@ -36,6 +37,15 @@ scripts/
 The rule that holds it together: **nothing in the UI reads the simulation directly**, except the labeled developer view.
 
 The satellite map, roads and names stay faintly visible in unknown areas, because an operator would already have a map. Only the fire picture has to be earned by a drone.
+
+## Drones and sensing
+
+The drones are modeled on the small multirotors many fire agencies fly, with a ~40° thermal camera.
+
+- **Footprint.** Each frame, rays through the camera's corners and edges are cast onto the elevation model. Looking ahead at an angle gives a trapezoid; looking straight down gives a small rectangle; hills bend the edges. Ground behind a ridge isn't reported.
+- **What gets reported.** Active fire is hot, so it stands out up to 1.4 km away, but distant fire can be missed, and each hot spot is placed with an error of about 5 m plus 2% of range. Cooler ground is only reported as clear within 900 m.
+- **Flight.** One team launches from a spot upwind of the reported start. D1 orbits the fire with the camera turned inward and widens the orbit as reports grow. D2 and D4 scout, choosing where to go next by where the picture is oldest. D3 flies mapping lanes with the camera pointed down. Headings wander, speed varies, crosswind pushes tracks off line, and crews stop to look at new heat. Batteries last about 38 minutes, then the drone flies home for a 4-minute swap.
+- **Crew decisions read only the operator picture.** Where to orbit and where to scout come from reports, never from the simulation.
 
 ## Real locations
 

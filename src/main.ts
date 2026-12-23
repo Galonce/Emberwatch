@@ -1,5 +1,4 @@
 import './style.css';
-import { advanceDrone, observe } from './sensors/operatorPicture';
 import { Knowledge } from './sensors/types';
 import { CellState, type Wind } from './sim/types';
 import { LAND_COVER } from './sim/fuel';
@@ -81,23 +80,22 @@ function tick(now: number): void {
   last = now;
   if (session) {
     if (!paused) advance(session, realDt * SPEEDS[speedIndex]!);
-    session.renderer.draw(mode, session.sim.snapshot(), session.picture, session.drones);
+    session.renderer.draw(mode, session.sim.snapshot(), session.picture, session.fleet.drones);
     updateHud(session);
   }
   requestAnimationFrame(tick);
 }
 
-function advance({ sim, drones, picture, location }: Session, simDt: number): void {
+function advance({ sim, fleet, picture, location }: Session, simDt: number): void {
   pending += simDt;
-  // Drones move continuously; the fire advances in fixed steps.
-  for (const d of drones) advanceDrone(d, simDt);
+  // Drones fly continuously; the fire advances in fixed steps.
+  const wind = currentWind(location, sim.snapshot().time);
+  fleet.update(simDt, sim.snapshot(), sim.config.cellSize, wind, picture);
   while (pending >= sim.config.stepSeconds) {
     sim.setWind(currentWind(location, sim.snapshot().time));
     sim.step();
     pending -= sim.config.stepSeconds;
   }
-  const truth = sim.snapshot();
-  for (const d of drones) for (const o of observe(d, truth)) picture.apply(o);
 }
 
 function updateHud({ sim, picture, location }: Session): void {

@@ -1,5 +1,6 @@
 import { CellState, type SimSnapshot } from '../sim/types';
-import { Knowledge, type Drone } from '../sensors/types';
+import { Knowledge } from '../sensors/types';
+import type { Drone } from '../sensors/drone';
 import type { OperatorPicture } from '../sensors/operatorPicture';
 import type { MapData } from '../locations/load';
 import { COLORS, type RGB } from './palette';
@@ -81,20 +82,60 @@ export class MapRenderer {
     ctx.drawImage(this.reference, 0, 0);
 
     const s = this.scale;
-    ctx.font = '600 11px system-ui, sans-serif';
-    for (const d of drones) {
-      ctx.beginPath();
-      ctx.arc(d.x * s, d.y * s, d.sensorRadius * s, 0, Math.PI * 2);
-      ctx.strokeStyle = COLORS.droneFootprint;
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(d.x * s, d.y * s, 4, 0, Math.PI * 2);
-      ctx.fillStyle = COLORS.drone;
-      ctx.fill();
-      haloText(ctx, d.id, d.x * s + 7, d.y * s - 7, COLORS.drone);
-    }
+    for (const d of drones) drawDrone(ctx, d, s);
   }
+}
+
+const PHASE_LABEL = { onTask: '', returning: ' · returning', swapping: ' · battery swap', launching: ' · launching' };
+
+function drawDrone(ctx: CanvasRenderingContext2D, d: Drone, s: number): void {
+  // What the camera sees right now: a trapezoid on flat ground, bent by hills.
+  if (d.footprint.length > 2) {
+    ctx.beginPath();
+    for (const p of d.footprint) ctx.lineTo(p.x * s, p.y * s);
+    ctx.closePath();
+    ctx.fillStyle = COLORS.droneFootprintFill;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.droneFootprint;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+  }
+  // Recent track, fading with age.
+  const n = d.trail.length;
+  ctx.lineWidth = 1.5;
+  for (let i = 1; i < n; i++) {
+    ctx.strokeStyle = `rgba(127, 212, 255, ${(0.5 * i) / n})`;
+    ctx.beginPath();
+    ctx.moveTo(d.trail[i - 1]!.x * s, d.trail[i - 1]!.y * s);
+    ctx.lineTo(d.trail[i]!.x * s, d.trail[i]!.y * s);
+    ctx.stroke();
+  }
+  if (n > 0) {
+    ctx.beginPath();
+    ctx.moveTo(d.trail[n - 1]!.x * s, d.trail[n - 1]!.y * s);
+    ctx.lineTo(d.x * s, d.y * s);
+    ctx.stroke();
+  }
+  // The aircraft, pointing where it flies.
+  const x = d.x * s, y = d.y * s;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(d.heading);
+  ctx.beginPath();
+  ctx.moveTo(7, 0);
+  ctx.lineTo(-5, 4.5);
+  ctx.lineTo(-3, 0);
+  ctx.lineTo(-5, -4.5);
+  ctx.closePath();
+  ctx.fillStyle = d.flying ? COLORS.drone : COLORS.droneGrounded;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = COLORS.labelHalo;
+  ctx.stroke();
+  ctx.restore();
+  ctx.font = '600 11px system-ui, sans-serif';
+  const label = `${d.id} ${Math.round(d.batteryShare * 100)}%${PHASE_LABEL[d.phase]}`;
+  haloText(ctx, label, x + 8, y - 8, d.batteryShare < 0.25 && d.flying ? COLORS.droneLow : COLORS.drone);
 }
 
 function drawReference(map: MapData, width: number, height: number, scale: number): OffscreenCanvas {
