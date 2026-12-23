@@ -45,6 +45,9 @@ The drones are modeled on the small multirotors many fire agencies fly, with a ~
 - **Footprint.** Each frame, rays through the camera's corners and edges are cast onto the elevation model. Looking ahead at an angle gives a trapezoid; looking straight down gives a small rectangle; hills bend the edges. Ground behind a ridge isn't reported.
 - **What gets reported.** Active fire is hot, so it stands out up to 1.4 km away, but distant fire can be missed, and each hot spot is placed with an error of about 5 m plus 2% of range. Cooler ground is only reported as clear within 900 m.
 - **Flight.** One team launches from a spot upwind of the reported start. D1 orbits the fire with the camera turned inward and widens the orbit as reports grow. D2 and D4 scout, choosing where to go next by where the picture is oldest. D3 flies mapping lanes with the camera pointed down. Headings wander, speed varies, crosswind pushes tracks off line, and crews stop to look at new heat. Batteries last about 38 minutes, then the drone flies home for a 4-minute swap.
+- **Two report layers**, as on real incidents:
+  - *Live detections* (`L`): what the cameras see, reaching the operator 4 to 15 seconds after capture. Fresh, but patchy and noisy.
+  - *Approved perimeters* (`P`): every 20 minutes the team turns recent reports into a heat perimeter with intense, scattered and isolated heat (the NWCG infrared map classes). Stitching, interpretation and pilot approval take 10 to 25 minutes, so each product describes the fire as it was, and is labeled with its age.
 - **Crew decisions read only the operator picture.** Where to orbit and where to scout come from reports, never from the simulation.
 
 ## Real locations

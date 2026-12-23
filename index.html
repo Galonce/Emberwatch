@@ -54,6 +54,19 @@
         <div class="row"><span><i class="swatch" style="background: var(--estimated)"></i>Estimated (stale)</span><b id="hud-estimated"></b></div>
         <div class="row"><span><i class="swatch" style="background: var(--unknown); border: 1px solid #444"></i>Unknown</span><b id="hud-unknown"></b></div>
 
+        <h2>Reports</h2>
+        <div class="report">
+          <div class="row"><span><i class="swatch" style="background: var(--fire)"></i>Live detections</span><kbd>L</kbd></div>
+          <p id="hud-live"></p>
+        </div>
+        <div class="report">
+          <div class="row"><span><i class="swatch" style="background: var(--perimeter)"></i>Approved perimeter</span><kbd>P</kbd></div>
+          <p id="hud-perimeter"></p>
+          <p id="hud-perimeter-by" class="muted"></p>
+          <p id="hud-perimeter-next" class="muted"></p>
+          <p class="legend"><i class="swatch" style="background: var(--heat-intense)"></i>Intense <i class="swatch" style="background: var(--heat-scattered)"></i>Scattered <i class="swatch ring"></i>Isolated heat</p>
+        </div>
+
         <h2>Fire</h2>
         <div class="row"><span><i class="swatch" style="background: var(--fire)"></i><span id="hud-fire"></span></span></div>
 
@@ -64,6 +77,7 @@
         <div class="keys">
           <div class="row"><span><kbd>Space</kbd></span><span>Pause</span></div>
           <div class="row"><span><kbd>+</kbd> <kbd>-</kbd></span><span>Sim speed</span></div>
+          <div class="row"><span><kbd>L</kbd> <kbd>P</kbd></span><span>Live / perimeter layers</span></div>
           <div class="row"><span><kbd>T</kbd></span><span>Truth view (debug)</span></div>
         </div>
 

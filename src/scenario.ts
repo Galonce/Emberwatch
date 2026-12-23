@@ -4,6 +4,7 @@ import { CellState, type SimConfig, type SimSnapshot, type Wind } from './sim/ty
 import { OperatorPicture } from './sensors/operatorPicture';
 import { Drone } from './sensors/drone';
 import { Fleet } from './sensors/fleet';
+import { PerimeterDesk } from './sensors/perimeter';
 import type { Point } from './sensors/types';
 import { createRng } from './util/rng';
 import type { Layers, MapData } from './locations/load';
@@ -15,6 +16,8 @@ export interface Scenario {
   sim: GridFireSim;
   picture: OperatorPicture;
   fleet: Fleet;
+  /** Turns drone reports into approved perimeters on a schedule. */
+  desk: PerimeterDesk;
 }
 
 /** A fresh run at a real location: the fire starts at the burnable cell nearest to `ignition`. */
@@ -28,7 +31,7 @@ export function createScenario(map: MapData, layers: Layers, wind: Wind, ignitio
     const i = (start.y + dy) * width + start.x + dx;
     if (sim.snapshot().state[i] === CellState.Unburned) sim.ignite(start.x + dx, start.y + dy);
   }
-  return { sim, picture: new OperatorPicture(width, height), fleet: createFleet(map, layers.elevation, start, wind, seed) };
+  return { sim, picture: new OperatorPicture(width, height), fleet: createFleet(map, layers.elevation, start, wind, seed), desk: new PerimeterDesk('D3 crew') };
 }
 
 /**

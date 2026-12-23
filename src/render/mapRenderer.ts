@@ -1,11 +1,21 @@
 import { CellState, type SimSnapshot } from '../sim/types';
 import { Knowledge } from '../sensors/types';
 import type { Drone } from '../sensors/drone';
+import { Heat, type PerimeterProduct } from '../sensors/perimeter';
 import type { OperatorPicture } from '../sensors/operatorPicture';
 import type { MapData } from '../locations/load';
 import { COLORS, type RGB } from './palette';
 
 export type ViewMode = 'operator' | 'truth';
+
+/** Which report layers the operator has switched on. */
+export interface LayerToggles {
+  live: boolean;
+  perimeter: boolean;
+}
+
+/** Formats a product's age for its map label. */
+export type AgeLabel = (product: PerimeterProduct, now: number) => string;
 
 /**
  * Draws the map: satellite basemap, then a per-cell overlay, then roads, names and drones.
@@ -22,11 +32,17 @@ export class MapRenderer {
   /** Roads, place names and scale bar never change, so they are drawn once. */
   private readonly reference: OffscreenCanvas;
   private readonly scale: number;
+  private readonly mapWidth: number;
+  private readonly mapHeight: number;
+  /** The drawn perimeter of the latest product, redrawn only when a new one arrives. */
+  private perimeterLayer: { id: number; canvas: OffscreenCanvas; top: { x: number; y: number } } | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly basemap: ImageBitmap, map: MapData) {
     canvas.width = basemap.width;
     canvas.height = basemap.height;
     this.scale = basemap.width / map.width;
+    this.mapWidth = map.width;
+    this.mapHeight = map.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D not supported');
     this.ctx = ctx;
@@ -38,7 +54,10 @@ export class MapRenderer {
     this.reference = drawReference(map, basemap.width, basemap.height, this.scale);
   }
 
-  draw(mode: ViewMode, truth: SimSnapshot, picture: OperatorPicture, drones: readonly Drone[]): void {
+  draw(
+    mode: ViewMode, truth: SimSnapshot, picture: OperatorPicture, drones: readonly Drone[],
+    layers: LayerToggles, product: PerimeterProduct | null, ageLabel: AgeLabel,
+  ): void {
     const px = this.image.data;
     const { width, height } = this.image;
     const now = truth.time;
@@ -78,12 +97,83 @@ export class MapRenderer {
     const ctx = this.ctx;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.basemap, 0, 0);
-    ctx.drawImage(this.overlay, 0, 0, this.canvas.width, this.canvas.height);
+    if (layers.live || mode === 'truth') ctx.drawImage(this.overlay, 0, 0, this.canvas.width, this.canvas.height);
     ctx.drawImage(this.reference, 0, 0);
+    if (layers.perimeter && product) this.drawPerimeter(product, ageLabel(product, now));
 
     const s = this.scale;
     for (const d of drones) drawDrone(ctx, d, s);
   }
+
+  private drawPerimeter(product: PerimeterProduct, label: string): void {
+    if (this.perimeterLayer?.id !== product.id) {
+      this.perimeterLayer = { id: product.id, ...renderPerimeter(product, this.mapWidth, this.mapHeight, this.scale, this.canvas) };
+    }
+    const { canvas, top } = this.perimeterLayer;
+    this.ctx.drawImage(canvas, 0, 0);
+    this.ctx.font = '600 11px system-ui, sans-serif';
+    const w = this.ctx.measureText(label).width;
+    const x = Math.min(this.canvas.width - w - 6, Math.max(6, top.x - w / 2));
+    const y = Math.max(14, top.y - 8);
+    haloText(this.ctx, label, x, y, COLORS.perimeter);
+  }
+}
+
+/**
+ * Draws a product the way IR maps show it: a heat perimeter line around the fire, filled
+ * intense and scattered heat, and isolated heat sources as rings.
+ */
+function renderPerimeter(
+  product: PerimeterProduct, width: number, height: number, s: number, target: HTMLCanvasElement,
+): { canvas: OffscreenCanvas; top: { x: number; y: number } } {
+  const canvas = new OffscreenCanvas(target.width, target.height);
+  const ctx = canvas.getContext('2d')!;
+  const { inside, heat } = product;
+  const isIn = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && inside[y * width + x] === 1;
+
+  const isolated: Array<[number, number]> = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const h = heat[y * width + x];
+      if (h === Heat.Intense) ctx.fillStyle = COLORS.heatIntense;
+      else if (h === Heat.Scattered) ctx.fillStyle = COLORS.heatScattered;
+      else {
+        if (h === Heat.Isolated) isolated.push([x, y]);
+        continue;
+      }
+      ctx.fillRect(x * s, y * s, s, s);
+    }
+  }
+
+  // The perimeter: every cell edge between inside and outside.
+  let top = { x: 0, y: Infinity };
+  ctx.beginPath();
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!isIn(x, y)) continue;
+      if (y * s < top.y) top = { x: (x + 0.5) * s, y: y * s };
+      if (!isIn(x, y - 1)) { ctx.moveTo(x * s, y * s); ctx.lineTo((x + 1) * s, y * s); }
+      if (!isIn(x, y + 1)) { ctx.moveTo(x * s, (y + 1) * s); ctx.lineTo((x + 1) * s, (y + 1) * s); }
+      if (!isIn(x - 1, y)) { ctx.moveTo(x * s, y * s); ctx.lineTo(x * s, (y + 1) * s); }
+      if (!isIn(x + 1, y)) { ctx.moveTo((x + 1) * s, y * s); ctx.lineTo((x + 1) * s, (y + 1) * s); }
+    }
+  }
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = COLORS.labelHalo;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = COLORS.perimeter;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.strokeStyle = COLORS.heatIsolated;
+  ctx.lineWidth = 1.5;
+  for (const [x, y] of isolated) {
+    ctx.beginPath();
+    ctx.arc((x + 0.5) * s, (y + 0.5) * s, Math.max(3, s * 0.6), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  return { canvas, top };
 }
 
 const PHASE_LABEL = { onTask: '', returning: ' · returning', swapping: ' · battery swap', launching: ' · launching' };

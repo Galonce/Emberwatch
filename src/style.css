@@ -9,6 +9,9 @@
   --estimated: #6f7378;
   --unknown: #2a2f36;
   --fire: #ff6e1e;
+  --perimeter: #e879f9;
+  --heat-intense: rgba(220, 30, 45, 0.85);
+  --heat-scattered: rgba(255, 190, 60, 0.8);
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 * { box-sizing: border-box; }
@@ -50,3 +53,12 @@ input[type='range'] { width: 100%; margin: 2px 0 6px; accent-color: #7fd4ff; }
 .credits { width: 960px; margin: 0; padding: 6px 8px; line-height: 1.4; font-size: 11px; color: var(--muted); }
 .credits a { color: inherit; }
 [hidden] { display: none !important; }
+
+.report { margin-bottom: 8px; }
+.report p { margin: 2px 0; }
+.report #hud-live, .report #hud-perimeter { color: var(--text); }
+.report .muted { color: var(--muted); }
+.legend { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.legend .swatch { margin-right: 0; margin-left: 4px; }
+.legend .swatch:first-child { margin-left: 0; }
+.swatch.ring { background: none; border: 1.5px solid #ff4d5e; border-radius: 50%; }
