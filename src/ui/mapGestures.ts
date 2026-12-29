@@ -7,6 +7,7 @@
  * - Tap or click without moving: `onTap`.
  * - Double tap or double click: zoom in there, or back out if already zoomed in far.
  * - Mouse moving with no button down: `onHover`.
+ * - Press and hold without moving, or right-click: `onLongPress`.
  */
 export interface MapTarget {
   zoomAt(clientX: number, clientY: number, factor: number): void;
@@ -19,17 +20,26 @@ export interface GestureHandlers {
   onTap(clientX: number, clientY: number, pointerType: string): void;
   onHover(clientX: number, clientY: number): void;
   onLeave(): void;
+  onLongPress(clientX: number, clientY: number): void;
 }
 
 /** Movement, in CSS pixels, below which a press still counts as a tap. */
 const TAP_SLOP = 8;
 const DOUBLE_TAP_MS = 300;
+const LONG_PRESS_MS = 500;
 
 export function attachMapGestures(el: HTMLElement, target: () => MapTarget | null, handlers: GestureHandlers): void {
   const pointers = new Map<number, { x: number; y: number; startX: number; startY: number }>();
   let moved = false;
   let pinchDist = 0;
   let lastTap = { time: 0, x: 0, y: 0 };
+  let holdTimer: number | undefined;
+  /** When the last long press fired, so the context menu event that follows it on Android is ignored. */
+  let lastLongPress = 0;
+  const cancelHold = () => {
+    if (holdTimer !== undefined) clearTimeout(holdTimer);
+    holdTimer = undefined;
+  };
 
   const mid = () => {
     const ps = [...pointers.values()];
@@ -37,10 +47,27 @@ export function attachMapGestures(el: HTMLElement, target: () => MapTarget | nul
   };
 
   el.addEventListener('pointerdown', (e) => {
+    // Right and middle mouse buttons aren't drags or taps; right-click opens the context action.
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic or already-released pointer */ }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY });
-    if (pointers.size === 1) moved = false;
+    if (pointers.size === 1) {
+      moved = false;
+      cancelHold();
+      // Mouse users right-click instead; holding the left button is for panning.
+      if (e.pointerType !== 'mouse') {
+        const { clientX, clientY } = e;
+        holdTimer = window.setTimeout(() => {
+          holdTimer = undefined;
+          moved = true; // the release is not a tap
+          lastLongPress = performance.now();
+          navigator.vibrate?.(15);
+          handlers.onLongPress(clientX, clientY);
+        }, LONG_PRESS_MS);
+      }
+    }
     if (pointers.size === 2) {
+      cancelHold();
       moved = true; // a pinch is never a tap
       pinchDist = mid().d;
     }
@@ -66,7 +93,10 @@ export function attachMapGestures(el: HTMLElement, target: () => MapTarget | nul
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX;
     p.y = e.clientY;
-    if (!moved && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > TAP_SLOP) moved = true;
+    if (!moved && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > TAP_SLOP) {
+      moved = true;
+      cancelHold();
+    }
     if (moved && t) t.panBy(dx, dy);
     if (e.pointerType === 'mouse') handlers.onHover(e.clientX, e.clientY);
   });
@@ -75,6 +105,7 @@ export function attachMapGestures(el: HTMLElement, target: () => MapTarget | nul
     const p = pointers.get(e.pointerId);
     if (!p) return;
     pointers.delete(e.pointerId);
+    cancelHold();
     if (pointers.size === 1) {
       // Lifting one finger of a pinch: keep panning with the other from where it is.
       pinchDist = 0;
@@ -95,6 +126,12 @@ export function attachMapGestures(el: HTMLElement, target: () => MapTarget | nul
   el.addEventListener('pointercancel', (e) => end(e, true));
   el.addEventListener('pointerleave', (e) => {
     if (e.pointerType === 'mouse' && !pointers.has(e.pointerId)) handlers.onLeave();
+  });
+
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (performance.now() - lastLongPress < 1000) return;
+    handlers.onLongPress(e.clientX, e.clientY);
   });
 
   el.addEventListener('wheel', (e) => {

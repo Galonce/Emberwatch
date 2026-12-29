@@ -6,6 +6,8 @@ import { MapRenderer, type LayerToggles, type ViewMode } from './render/mapRende
 import type { PerimeterProduct } from './sensors/perimeter';
 import { createRng } from './util/rng';
 import { attachMapGestures } from './ui/mapGestures';
+import { SharePopup } from './ui/sharePopup';
+import { cellToLatLon } from './locations/geo';
 import { LOCATIONS } from './locations/catalog';
 import { loadLocation, type LoadedLocation } from './locations/load';
 import { bearingOf, windAt, windFromBearing } from './locations/wind';
@@ -60,6 +62,7 @@ function start(location: LoadedLocation, renderer: MapRenderer, ignition: { x: n
 async function openLocation(id: string): Promise<void> {
   const info = LOCATIONS.find((l) => l.id === id) ?? LOCATIONS[0]!;
   const request = ++loadId;
+  sharePopup.close();
   placeSelect.value = info.id;
   setPlacing(false);
   el('status').textContent = `Loading ${info.name}…`;
@@ -158,9 +161,12 @@ function updateHud({ sim, picture, location }: Session): void {
   el('mode-banner').hidden = mode !== 'truth';
   updateReports(session!, truth.time);
   updateControls();
+  positionShare();
 
   el('probe').textContent = hovered === null
-    ? (matchMedia('(hover: none)').matches ? 'Tap the map to read the ground.' : 'Point at the map to read the ground.')
+    ? (matchMedia('(hover: none)').matches
+      ? 'Tap the map to read the ground. Press and hold to share a spot.'
+      : 'Point at the map to read the ground. Right-click to share a spot.')
     : describeCell(hovered, session!);
 }
 
@@ -249,7 +255,35 @@ windMode.addEventListener('change', () => {
   showWindInputs();
 });
 
+const sharePopup = new SharePopup(el('map-wrap'), () => {
+  if (session) session.renderer.marker = null;
+});
+
+/** Opens the share pop-up for the exact point under (clientX, clientY). */
+function openShare(clientX: number, clientY: number): void {
+  if (!session) return;
+  const point = session.renderer.pointAtClient(clientX, clientY);
+  if (!point) return;
+  const cell = { x: Math.floor(point.x), y: Math.floor(point.y) };
+  const index = cell.y * session.location.map.width + cell.x;
+  session.renderer.marker = point;
+  sharePopup.show({
+    cell: point,
+    ...cellToLatLon(session.location.map, point.x, point.y),
+    place: session.location.info.name,
+    detail: describeCell(index, session),
+  });
+  positionShare();
+}
+
+function positionShare(): void {
+  const spot = sharePopup.open;
+  if (!spot || !session) return;
+  sharePopup.place(session.renderer.cssOf(spot.cell.x, spot.cell.y), { width: canvas.clientWidth, height: canvas.clientHeight });
+}
+
 attachMapGestures(canvas, () => session?.renderer ?? null, {
+  onLongPress: openShare,
   onHover(x, y) {
     const cell = session?.renderer.cellAtClient(x, y);
     hovered = cell && session ? cell.y * session.location.map.width + cell.x : null;
@@ -257,6 +291,8 @@ attachMapGestures(canvas, () => session?.renderer ?? null, {
   onLeave() { hovered = null; },
   onTap(x, y) {
     if (!session) return;
+    // A tap elsewhere on the map closes the pop-up first.
+    if (sharePopup.open) return sharePopup.close();
     const cell = session.renderer.cellAtClient(x, y);
     if (!cell) return;
     if (placingFire) {

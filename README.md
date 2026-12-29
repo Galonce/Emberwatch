@@ -96,7 +96,9 @@ npm test          # unit tests (Vitest)
 npm run build     # type-check and production build
 ```
 
-Works on desktop and touch screens. On a phone or tablet: pinch to zoom, drag to pan, double tap to zoom in, tap to read the ground, and use the buttons under the map. On desktop: scroll to zoom, drag to pan, and keys `Space` pause, `+` / `-` sim speed, `L` / `P` report layers, `T` truth view, `0` fit the map.
+Works on desktop and touch screens. On a phone or tablet: pinch to zoom, drag to pan, double tap to zoom in, tap to read the ground, press and hold to share a spot, and use the buttons under the map. On desktop: scroll to zoom, drag to pan, and keys `Space` pause, `+` / `-` sim speed, `L` / `P` report layers, `T` truth view, `0` fit the map, right-click to share a spot.
+
+**Sharing a spot.** The pop-up gives the exact latitude and longitude (each map's UTM grid converted to WGS84), with Copy, Share (where the device has a share sheet) and a QR code that opens the spot in Google Maps.
 
 ## Deploying
 

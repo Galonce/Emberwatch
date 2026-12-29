@@ -113,14 +113,29 @@ export class MapRenderer {
 
   /** The map cell under a point given in client (CSS) coordinates, or null if off the map. */
   cellAtClient(clientX: number, clientY: number): { x: number; y: number } | null {
+    const p = this.pointAtClient(clientX, clientY);
+    return p ? { x: Math.floor(p.x), y: Math.floor(p.y) } : null;
+  }
+
+  /** Like cellAtClient, but the exact point in fractional cells. */
+  pointAtClient(clientX: number, clientY: number): { x: number; y: number } | null {
     const box = this.canvas.getBoundingClientRect();
     const px = ((clientX - box.left) / box.width) * this.canvas.width;
     const py = ((clientY - box.top) / box.height) * this.canvas.height;
     const k = this.k * this.scale;
-    const x = Math.floor((px - this.view.ox) / k);
-    const y = Math.floor((py - this.view.oy) / k);
+    const x = (px - this.view.ox) / k;
+    const y = (py - this.view.oy) / k;
     return x >= 0 && y >= 0 && x < this.mapWidth && y < this.mapHeight ? { x, y } : null;
   }
+
+  /** Where a point in map cells is, in CSS pixels relative to the canvas's top-left corner. */
+  cssOf(x: number, y: number): { x: number; y: number } {
+    const s = this.toScreen(x, y);
+    return { x: s.x / this.u, y: s.y / this.u };
+  }
+
+  /** A pin on the map, for a location being shared. */
+  marker: { x: number; y: number } | null = null;
 
   get zoomed(): boolean {
     return this.view.zoom > 1.001;
@@ -230,6 +245,7 @@ export class MapRenderer {
     }
     if (layers.perimeter && product) this.drawPerimeterSymbols(ageLabel(product, now, this.compact));
     for (const d of drones) this.drawDrone(d);
+    if (this.marker) this.drawMarker(this.marker);
     this.drawScaleBar();
   }
 
@@ -267,6 +283,32 @@ export class MapRenderer {
     const x = Math.min(this.canvas.width - w - 6 * u, Math.max(6 * u, top.x - w / 2));
     const y = Math.max(14 * u, top.y - 8 * u);
     haloText(ctx, label, x, y, COLORS.perimeter, u);
+  }
+
+  private drawMarker(m: { x: number; y: number }): void {
+    const ctx = this.ctx;
+    const { u } = this;
+    const p = this.toScreen(m.x, m.y);
+    // A map pin whose point sits exactly on the spot.
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(u, u);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-3, -8, -9, -12, -9, -19);
+    ctx.arc(0, -19, 9, Math.PI, 0);
+    ctx.bezierCurveTo(9, -12, 3, -8, 0, 0);
+    ctx.closePath();
+    ctx.fillStyle = COLORS.marker;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = COLORS.labelHalo;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -19, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.labelHalo;
+    ctx.fill();
+    ctx.restore();
   }
 
   /** A scale bar that stays a round distance and a sensible length at any zoom. */

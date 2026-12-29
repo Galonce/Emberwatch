@@ -15,6 +15,7 @@ export const COLORS = {
   heatIntense: 'rgba(220, 30, 45, 0.55)',
   heatScattered: 'rgba(255, 190, 60, 0.45)',
   heatIsolated: '#ff4d5e',
+  marker: '#ffffff',
   road: 'rgba(255, 255, 255, 0.45)',
   label: '#f2f5f8',
   labelHalo: 'rgba(10, 13, 17, 0.85)',

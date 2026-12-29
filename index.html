@@ -13,7 +13,7 @@
         <h1>EMBERWATCH</h1>
         <span>Wildfire operator picture, built only from drone reports</span>
       </header>
-      <div class="map-wrap">
+      <div class="map-wrap" id="map-wrap">
         <canvas id="map" width="960" height="600" aria-label="Fire map. Drag to pan, pinch or scroll to zoom, tap to read the ground."></canvas>
         <div id="status">Loading…</div>
         <div id="mode-banner" hidden>GROUND TRUTH (developer view). Operators never see this.</div>
@@ -100,6 +100,7 @@
           <div class="row"><span><kbd>T</kbd></span><span>Truth view (debug)</span></div>
           <div class="row"><span>Scroll, drag</span><span>Zoom, pan</span></div>
           <div class="row"><span><kbd>0</kbd></span><span>Fit the map</span></div>
+          <div class="row"><span>Right-click</span><span>Share a location</span></div>
         </div>
 
         <h2>About this place</h2>

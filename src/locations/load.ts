@@ -5,6 +5,8 @@ export interface MapData {
   width: number;
   height: number;
   cellSize: number;
+  /** UTM origin of the grid: cell (x, y) has its corner at (left + x * cellSize, top - y * cellSize). */
+  grid: { epsg: number; left: number; top: number };
   ignition: { x: number; y: number };
   roads: Array<{ rank: number; points: Array<[number, number]> }>;
   places: Array<{ name: string; x: number; y: number }>;
