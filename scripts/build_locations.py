@@ -230,6 +230,8 @@ def build(key):
     data = {
         "width": WIDTH, "height": HEIGHT, "cellSize": CELL,
         "bounds": [round(b, 5) for b in bounds],
+        # UTM origin of the grid: cell (x, y) has its corner at (left + x * CELL, top - y * CELL).
+        "grid": {"epsg": epsg, "left": left, "top": top},
         "ignition": {"x": int(ix), "y": int(iy)},
         "imagery": scene_name,
         "roads": roads,

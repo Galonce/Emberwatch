@@ -21,7 +21,7 @@ header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; }
 header h1 { margin: 0; font-size: 18px; letter-spacing: 0.04em; }
 header span { color: var(--muted); font-size: 13px; }
 .map-wrap { position: relative; width: 100%; max-width: 960px; align-self: start; border: 1px solid var(--border); line-height: 0; }
-#map { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+#map { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #map:active { cursor: grabbing; }
 #mode-banner {
   position: absolute; top: 8px; left: 8px; line-height: 1.4;
@@ -112,4 +112,36 @@ input[type='range'] { width: 100%; margin: 2px 0 6px; accent-color: #7fd4ff; }
   /* Pinch and double tap cover zooming here, and the buttons would need a second row. */
   .controls .zoom-group { display: none; }
   aside { width: auto; min-width: 0; max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px); overflow-y: auto; position: sticky; top: 6px; }
+}
+
+/* Location pop-up from a long press or right-click. */
+.share-popup {
+  position: absolute; top: 0; left: 0; z-index: 3; width: 236px; padding: 10px 12px 8px;
+  line-height: 1.35; font-size: 13px; color: var(--text);
+  background: rgba(22, 27, 34, 0.97); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.share-popup .coords { font-weight: 600; font-variant-numeric: tabular-nums; padding-right: 22px; user-select: text; -webkit-user-select: text; }
+.share-popup .detail { margin: 4px 0 8px; color: var(--muted); font-size: 12px; }
+.share-popup .buttons { display: flex; gap: 6px; }
+.share-popup .buttons button { flex: 1; margin: 0; padding: 6px 4px; text-align: center; white-space: nowrap; }
+.share-popup .close {
+  position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; margin: 0; padding: 0;
+  text-align: center; font-size: 18px; line-height: 1; background: none; border: none; color: var(--muted);
+}
+.share-popup .qr { margin-top: 8px; text-align: center; }
+.share-popup .qr-image svg { display: block; margin: 0 auto; border-radius: 4px; }
+.share-popup .qr p { margin: 6px 0 2px; font-size: 12px; color: var(--muted); }
+.share-popup .qr a { color: #7fd4ff; font-size: 12px; }
+.share-popup .status { margin: 6px 0 0; font-size: 12px; color: var(--known); min-height: 0; user-select: text; -webkit-user-select: text; }
+.share-popup .status:empty { display: none; }
+/* On a phone the map is too small to hold the pop-up beside its pin, so it docks at the bottom. */
+@media (max-width: 640px) {
+  .share-popup {
+    position: fixed; top: auto; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-height: 75vh; overflow-y: auto; transform: none !important;
+  }
+}
+@media (hover: none) {
+  .share-popup .buttons button { min-height: 40px; }
 }
